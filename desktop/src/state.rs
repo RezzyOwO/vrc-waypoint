@@ -1,7 +1,7 @@
 //! App state (signals) and actions. Anything slow (network, launching, file
 //! scans) runs on a worker thread; the UI thread only updates signals.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -339,6 +339,31 @@ pub fn err_str(e: impl std::fmt::Display) -> String {
     format!("{e:#}")
 }
 
+/// Hubs (ids of `homeworlds`) whose player count is likely out of date, and when to ask.
+static CHECK_COUNTS: std::sync::Mutex<BTreeMap<String, Instant>> =
+    std::sync::Mutex::new(BTreeMap::new());
+/// VRChat needs a moment until its count knows about somebody new.
+const COUNT_AFTER: Duration = Duration::from_secs(4);
+/// At least this long between two such checks, however busy the hubs are.
+const COUNT_GAP: Duration = Duration::from_secs(15);
+
+/// Somebody came to or left this hub: ask VRChat for its player count soon, not at the next round.
+pub fn check_count(hub: &str) {
+    let mut list = CHECK_COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    list.entry(hub.to_owned())
+        .or_insert_with(|| Instant::now() + COUNT_AFTER);
+}
+
+/// Take the hubs whose time has come.
+fn counts_due() -> HashSet<String> {
+    let mut list = CHECK_COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    let due = list.iter().filter(|(_, t)| **t <= now);
+    let due: HashSet<String> = due.map(|(id, _)| id.clone()).collect();
+    list.retain(|id, _| !due.contains(id));
+    due
+}
+
 // ---------- monitor thread ----------
 
 /// Every 3 s: is VRChat / Steam running. Every 60 s (or on request) while logged
@@ -348,6 +373,8 @@ pub fn start_monitor(tx: UnboundedSender<Msg>) {
         .name("monitor".into())
         .spawn(move || {
             let mut last_counts: Option<Instant> = None;
+            let mut last_check: Option<Instant> = None;
+            let mut counts = Counts::default();
             let mut net = NetState::default();
             let mut vrchat_was_up = false;
             loop {
@@ -383,13 +410,27 @@ pub fn start_monitor(tx: UnboundedSender<Msg>) {
                 let due = last_counts.is_none_or(|t| t.elapsed() >= Duration::from_secs(gap));
                 if REFRESH_COUNTS.swap(false, Ordering::SeqCst) || due {
                     last_counts = Some(Instant::now());
-                    if let Some(c) = fetch_counts() {
+                    last_check = last_counts;
+                    counts_due();
+                    if let Some(c) = fetch_counts(None) {
+                        counts = c.clone();
                         if tx.unbounded_send(Msg::Counts(c)).is_err() {
                             return;
                         }
                     }
                     if net.refresh(&tx).is_err() {
                         return;
+                    }
+                } else if counts.known && last_check.is_none_or(|t| t.elapsed() >= COUNT_GAP) {
+                    let due = counts_due();
+                    if !due.is_empty() {
+                        last_check = Some(Instant::now());
+                        if let Some(c) = fetch_counts(Some((&due, &counts))) {
+                            counts = c.clone();
+                            if tx.unbounded_send(Msg::Counts(c)).is_err() {
+                                return;
+                            }
+                        }
                     }
                 }
                 std::thread::sleep(Duration::from_secs(3));
@@ -431,6 +472,8 @@ struct NetState {
     offline_at: Option<Instant>,
     others_at: Option<Instant>,
     others: HashMap<String, UserInfo>,
+    /// everyone in the hubs at the last look, to notice somebody new
+    members: HashSet<String>,
     worlds_done: HashSet<String>,
     /// ids that the latest online-friends call returned (reset each round)
     online_now: HashSet<String>,
@@ -471,6 +514,7 @@ impl NetState {
         }
 
         let me = c.with_profile_pictures(me);
+        crate::online::confirm_location(&me.id, &me.info.location);
         send(Msg::Me(me.info.clone()))?;
 
         // Friends. The online list comes first and is shown at once; the (long, one page per
@@ -508,8 +552,15 @@ impl NetState {
             }
         }
 
-        // crew members who aren't friends (and the crew owners): every 5 min, max 15
-        if old(self.others_at, 300) {
+        // crew members who aren't friends (and the crew owners): every 5 min, max 15, and right
+        // away when somebody new is in a hub, so they don't stand there without a picture
+        let members: HashSet<String> = (cfg.homeworlds.iter())
+            .flat_map(|h| h.members.iter().map(|m| m.id.clone()))
+            .collect();
+        let somebody_new =
+            (members.difference(&self.members)).any(|id| !self.seen.contains_key(id));
+        self.members = members;
+        if somebody_new || old(self.others_at, 300) {
             self.others_at = Some(Instant::now());
             let mut ids: Vec<UserId> = Vec::new();
             for hw in &cfg.homeworlds {
@@ -585,7 +636,18 @@ impl NetState {
     }
 }
 
-fn fetch_counts() -> Option<Counts> {
+/// The number of players in VRChat's answer about an instance (404: nobody has opened it).
+fn people_in((status, body): (u16, serde_json::Value)) -> u32 {
+    if status == 404 {
+        return 0;
+    }
+    let n = body.get("n_users").or_else(|| body.get("userCount"));
+    n.and_then(|v| v.as_u64())
+        .map_or(0, |v| v.min(10_000) as u32)
+}
+
+/// Player counts from VRChat. `only`: ask just for these hubs and keep the other numbers.
+fn fetch_counts(only: Option<(&HashSet<String>, &Counts)>) -> Option<Counts> {
     let cfg = Config::load().ok()?;
     let globals = global_hubs();
     if cfg.homeworlds.is_empty() && globals.is_empty() {
@@ -618,15 +680,13 @@ fn fetch_counts() -> Option<Counts> {
         let n = match by_loc.get(&loc) {
             Some(n) => *n,
             None => {
-                let n = match client.instance_info(&inst) {
-                    Ok((404, _)) => 0,
-                    Ok((_, body)) => body
-                        .get("n_users")
-                        .or_else(|| body.get("userCount"))
-                        .and_then(|v| v.as_u64())
-                        .map_or(0, |v| v.min(10_000) as u32),
+                let kept = only
+                    .filter(|(hubs, _)| !hubs.contains(key))
+                    .and_then(|(_, old)| old.per.get(key).copied());
+                let n = match kept {
+                    Some(n) => n,
                     // logged out / rate limited: stop, keep the old numbers
-                    Err(_) => return None,
+                    None => people_in(client.instance_info(&inst).ok()?),
                 };
                 by_loc.insert(loc, n);
                 counts.total += n;

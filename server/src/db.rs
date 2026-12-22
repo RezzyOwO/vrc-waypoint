@@ -33,6 +33,21 @@ pub async fn run(db: &D1Database, sql: &str, args: &[JsValue]) -> Result<usize> 
     Ok(r.meta()?.and_then(|m| m.changes).unwrap_or(0))
 }
 
+/// Several statements in one transaction. The first is a SELECT; returns its rows.
+pub async fn batch_reading_first<T: DeserializeOwned>(
+    db: &D1Database,
+    stmts: Vec<(&str, Vec<JsValue>)>,
+) -> Result<Vec<T>> {
+    let mut prepared = Vec::with_capacity(stmts.len());
+    for (sql, args) in stmts {
+        prepared.push(db.prepare(sql).bind(&args)?);
+    }
+    match db.batch(prepared).await?.first() {
+        Some(r) => r.results::<T>(),
+        None => Ok(Vec::new()),
+    }
+}
+
 /// Several writes in one transaction. Returns the changes of each statement.
 pub async fn batch(db: &D1Database, stmts: Vec<(&str, Vec<JsValue>)>) -> Result<Vec<usize>> {
     let mut prepared = Vec::with_capacity(stmts.len());

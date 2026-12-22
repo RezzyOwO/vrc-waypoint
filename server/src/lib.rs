@@ -10,6 +10,7 @@ mod db;
 mod discord;
 mod export;
 mod hubs;
+mod live;
 mod page;
 mod places;
 mod status;
@@ -135,7 +136,7 @@ async fn route(mut req: Request, ctx: &Ctx) -> ApiResult<Response> {
             return json(&Bootstrap {
                 server_version: env!("CARGO_PKG_VERSION").to_owned(),
                 api: 1,
-                min_app_version: var(ctx, "MIN_APP_VERSION", "2026.1.0-alpha.1"),
+                min_app_version: var(ctx, "MIN_APP_VERSION", "2026.0.1"),
                 maintenance: var(ctx, "MAINTENANCE", "false") == "true",
                 poll_secs: poll_secs(ctx, false),
                 poll_secs_idle: poll_secs(ctx, true),
@@ -204,6 +205,7 @@ async fn route(mut req: Request, ctx: &Ctx) -> ApiResult<Response> {
         ("POST", ["auth", "logout"]) => {
             limit(ctx, "RL_WRITE", &me.id).await?;
             auth::logout(ctx, &me).await?;
+            live::close(ctx, &me.id).await;
             no_content()
         }
         ("GET", ["admin", "stats"]) => {
@@ -213,17 +215,24 @@ async fn route(mut req: Request, ctx: &Ctx) -> ApiResult<Response> {
         ("POST", ["admin", "announcements"]) => {
             limit(ctx, "RL_WRITE", &me.id).await?;
             let body: AnnounceCreate = read_json(&mut req).await?;
-            Ok(json(&admin::create(ctx, &me, body).await?)?.with_status(201))
+            let made = admin::create(ctx, &me, body).await?;
+            live::ask_to_sync(ctx, None).await;
+            Ok(json(&made)?.with_status(201))
         }
         ("DELETE", ["admin", "announcements", id]) => {
             limit(ctx, "RL_WRITE", &me.id).await?;
             admin::remove(ctx, &me, id).await?;
+            live::ask_to_sync(ctx, None).await;
             no_content()
         }
         ("POST", ["sync"]) => {
             limit(ctx, "RL_READ", &me.id).await?;
             let body: SyncReq = read_json(&mut req).await?;
             json(&sync::sync(ctx, &me, body).await?)
+        }
+        ("GET", ["live"]) => {
+            limit(ctx, "RL_READ", &me.id).await?;
+            live::connect(ctx, &me, &req).await
         }
         ("POST", ["hubs"]) => {
             limit(ctx, "RL_WRITE", &me.id).await?;

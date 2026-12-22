@@ -1,13 +1,16 @@
 //! Hubs, members and invites.
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
-use vrcwaypoint_shared::instance::Instance;
+use vrcwaypoint_shared::instance::{Instance, UserId};
 use vrcwaypoint_shared::rules::*;
 use vrcwaypoint_shared::wire::*;
 use worker::wasm_bindgen::JsValue;
 
 use crate::auth::Me;
 use crate::db::{self, n, s};
+use crate::live;
 use crate::util::*;
 use crate::Ctx;
 
@@ -73,6 +76,46 @@ impl HubRow {
     }
 }
 
+/// The VRChat account every global hub runs through (`GLOBAL_HUB_OWNER`, a `usr_` id). `None`
+/// when it is missing or not a user id.
+fn global_owner(ctx: &Ctx) -> Option<UserId> {
+    let set = ctx
+        .env
+        .secret("GLOBAL_HUB_OWNER")
+        .map(|v| v.to_string())
+        .or_else(|_| ctx.env.var("GLOBAL_HUB_OWNER").map(|v| v.to_string()))
+        .ok()?;
+    UserId::parse(set.trim()).ok()
+}
+
+/// Global hubs always go out with the shared owner, also those stored before it was set.
+fn with_global_owner(ctx: &Ctx, mut rows: Vec<HubRow>) -> Vec<HubRow> {
+    if rows.iter().any(HubRow::is_global) {
+        if let Some(owner) = global_owner(ctx) {
+            for r in rows.iter_mut().filter(|r| r.is_global()) {
+                if let Ok(i) = Instance::parse_location(&r.location) {
+                    r.location = i.hosted_by(&owner).location();
+                }
+            }
+        }
+    }
+    rows
+}
+
+/// The place a developer picked for a global hub, with the shared owner. Refused without one:
+/// it must never fall back to the developer's own account.
+fn global_location(ctx: &Ctx, raw: &str) -> ApiResult<String> {
+    let place = parse_location(raw)?;
+    let owner = global_owner(ctx).ok_or_else(|| {
+        api_err(
+            503,
+            "no_global_owner",
+            "The VRChat account for global hubs is not set on the server (GLOBAL_HUB_OWNER).",
+        )
+    })?;
+    Ok(place.hosted_by(&owner).location())
+}
+
 /// Online accounts right now, for global hubs (0 without looking when there are none).
 pub async fn global_online(ctx: &Ctx) -> ApiResult<i64> {
     Ok(db::count(
@@ -82,6 +125,20 @@ pub async fn global_online(ctx: &Ctx) -> ApiResult<i64> {
         &[n(ctx.now - crate::presence_ttl(ctx))],
     )
     .await?)
+}
+
+/// Let the apps of everyone in this hub know that it changed.
+async fn tell_hub(ctx: &Ctx, hub: &HubRow) {
+    live::ask_to_sync(ctx, audience(ctx, hub).await).await;
+}
+
+/// Who sees this hub now (`None` = everyone).
+async fn audience(ctx: &Ctx, hub: &HubRow) -> Option<BTreeSet<String>> {
+    if hub.is_global() {
+        None
+    } else {
+        Some(live::members(ctx, &hub.id).await)
+    }
 }
 
 /// Every hub I belong to (global ones for everyone).
@@ -95,7 +152,8 @@ pub async fn my_hub_rows(ctx: &Ctx, me: &Me) -> ApiResult<Vec<HubRow>> {
          ORDER BY 3, 2"
     );
     // column 3 is `kind`, column 2 `name`
-    Ok(db::all::<HubRow>(&ctx.db, &sql, &[s(&me.id), s(global_role)]).await?)
+    let rows = db::all::<HubRow>(&ctx.db, &sql, &[s(&me.id), s(global_role)]).await?;
+    Ok(with_global_owner(ctx, rows))
 }
 
 #[derive(Deserialize)]
@@ -135,8 +193,9 @@ pub async fn load_for(ctx: &Ctx, me: &Me, hub_id: &str) -> ApiResult<HubRow> {
          UNION ALL \
          SELECT {HUB_COLS}, ?3 AS role, 0 AS mc FROM hubs h WHERE h.id = ?1 AND h.kind = 'global'"
     );
-    db::first::<HubRow>(&ctx.db, &sql, &[s(hub_id), s(&me.id), s(global_role)])
-        .await?
+    let row = db::first::<HubRow>(&ctx.db, &sql, &[s(hub_id), s(&me.id), s(global_role)]).await?;
+    with_global_owner(ctx, row.into_iter().collect())
+        .pop()
         .ok_or_else(|| api_err(404, "not_found", "No such hub."))
 }
 
@@ -162,16 +221,18 @@ pub async fn full(ctx: &Ctx, row: HubRow) -> ApiResult<HubFull> {
     })
 }
 
+fn parse_location(raw: &str) -> ApiResult<Instance> {
+    Instance::parse_location(raw).map_err(|e| {
+        api_err(
+            400,
+            "bad_location",
+            format!("Not a valid VRChat location: {e}"),
+        )
+    })
+}
+
 fn canonical_location(raw: &str) -> ApiResult<String> {
-    Instance::parse_location(raw)
-        .map(|i| i.location())
-        .map_err(|e| {
-            api_err(
-                400,
-                "bad_location",
-                format!("Not a valid VRChat location: {e}"),
-            )
-        })
+    parse_location(raw).map(|i| i.location())
 }
 
 fn bad_name() -> ApiError {
@@ -202,7 +263,7 @@ fn wanted_per_instance(req: Option<u32>, global: bool) -> ApiResult<Option<i64>>
 
 pub async fn create(ctx: &Ctx, me: &Me, req: HubCreate) -> ApiResult<HubFull> {
     let name = clean_hub_name(&req.name).ok_or_else(bad_name)?;
-    let location = canonical_location(&req.location)?;
+    let mut location = canonical_location(&req.location)?;
     let per_instance = wanted_per_instance(req.per_instance, req.kind == HubKind::Global)?;
     if req.kind == HubKind::Global && !me.developer {
         return Err(api_err(
@@ -212,6 +273,7 @@ pub async fn create(ctx: &Ctx, me: &Me, req: HubCreate) -> ApiResult<HubFull> {
         ));
     }
     if req.kind == HubKind::Global {
+        location = global_location(ctx, &location)?;
         let there = db::count(
             &ctx.db,
             "SELECT COUNT(*) AS c FROM hubs WHERE kind = 'global'",
@@ -268,6 +330,9 @@ pub async fn create(ctx: &Ctx, me: &Me, req: HubCreate) -> ApiResult<HubFull> {
         ));
     }
     db::batch(&ctx.db, stmts).await?;
+    if req.kind == HubKind::Global {
+        live::ask_to_sync(ctx, None).await;
+    }
     full(ctx, load_for(ctx, me, &id).await?).await
 }
 
@@ -302,6 +367,7 @@ pub async fn update(ctx: &Ctx, me: &Me, hub_id: &str, req: HubUpdate) -> ApiResu
         None => row.name.clone(),
     };
     let location = match &req.location {
+        Some(v) if row.is_global() => global_location(ctx, v)?,
         Some(v) => canonical_location(v)?,
         None => row.location.clone(),
     };
@@ -342,6 +408,7 @@ pub async fn update(ctx: &Ctx, me: &Me, hub_id: &str, req: HubUpdate) -> ApiResu
         )
         .await?;
     }
+    tell_hub(ctx, &row).await;
     full(ctx, load_for(ctx, me, hub_id).await?).await
 }
 
@@ -354,7 +421,9 @@ pub async fn delete(ctx: &Ctx, me: &Me, hub_id: &str) -> ApiResult<()> {
             "Only the owner can delete this hub.",
         ));
     }
+    let to = audience(ctx, &row).await;
     db::run(&ctx.db, "DELETE FROM hubs WHERE id = ?", &[s(hub_id)]).await?;
+    live::ask_to_sync(ctx, to).await;
     Ok(())
 }
 
@@ -381,6 +450,7 @@ pub async fn leave(ctx: &Ctx, me: &Me, hub_id: &str) -> ApiResult<()> {
         ],
     )
     .await?;
+    tell_hub(ctx, &row).await;
     Ok(())
 }
 
@@ -445,6 +515,9 @@ pub async fn kick(ctx: &Ctx, me: &Me, hub_id: &str, account: &str) -> ApiResult<
         ],
     )
     .await?;
+    let mut to = live::members(ctx, hub_id).await;
+    to.insert(account.to_owned());
+    live::ask_to_sync(ctx, Some(to)).await;
     Ok(())
 }
 
@@ -489,6 +562,7 @@ pub async fn set_role(
         stmts.push(revoke_invites_of(hub_id, account));
     }
     db::batch(&ctx.db, stmts).await?;
+    tell_hub(ctx, &row).await;
     Ok(())
 }
 
@@ -755,6 +829,7 @@ pub async fn join(ctx: &Ctx, me: &Me, raw_code: &str) -> ApiResult<HubFull> {
             ],
         )
         .await?;
+        live::ask_to_sync(ctx, Some(live::members(ctx, &f.hub_id).await)).await;
     }
     full(ctx, load_for(ctx, me, &f.hub_id).await?).await
 }
@@ -809,6 +884,21 @@ pub async fn delete_account(ctx: &Ctx, me: &Me) -> ApiResult<()> {
             }
         }
     }
+    let hubs: Vec<String> = db::all::<Owned>(
+        &ctx.db,
+        "SELECT hub_id AS id FROM members WHERE account_id = ?",
+        &[s(&me.id)],
+    )
+    .await?
+    .into_iter()
+    .map(|h| h.id)
+    .collect();
+    let mut others: BTreeSet<String> = live::members_of(ctx, &hubs)
+        .await?
+        .into_values()
+        .flatten()
+        .collect();
+    others.remove(&me.id);
     // Memberships in other hubs change their member lists.
     db::run(
         &ctx.db,
@@ -831,5 +921,7 @@ pub async fn delete_account(ctx: &Ctx, me: &Me) -> ApiResult<()> {
         ],
     )
     .await?;
+    live::close(ctx, &me.id).await;
+    live::ask_to_sync(ctx, Some(others)).await;
     Ok(())
 }

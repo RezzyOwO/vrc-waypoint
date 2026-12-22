@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -13,14 +14,16 @@ use dioxus::prelude::*;
 use futures_channel::mpsc::UnboundedSender;
 use vrcwaypoint::config::{Config, DiscordPrefs, GlobalMain};
 use vrcwaypoint::instance::Instance;
+use vrcwaypoint::live;
 use vrcwaypoint::sys;
 use vrcwaypoint::vrcapi::UserInfo;
 use vrcwaypoint::waypoint::{self, CredStore, GlobalNews, Server};
+use vrcwaypoint::whereabouts::Watcher;
 use vrcwaypoint_shared::rules::{code_from_link_or_text, Role};
 use vrcwaypoint_shared::status::Level;
 use vrcwaypoint_shared::wire::{
-    AdminStats, AnnounceCreate, AnnounceLevel, Announcement, InvitePreview, PresenceState, SyncReq,
-    SyncResp,
+    AdminStats, AnnounceCreate, AnnounceLevel, Announcement, InvitePreview, LiveMsg, PresenceState,
+    SyncReq, SyncResp,
 };
 
 use crate::icons::{Icon, I};
@@ -40,19 +43,49 @@ struct Me {
 
 static ME: Mutex<Option<Me>> = Mutex::new(None);
 
+/// When VRChat's log last named a new place. The log is ahead of VRChat's API, so for a while the
+/// API's answer doesn't replace it.
+static LOG_SAID: Mutex<Option<Instant>> = Mutex::new(None);
+const LOG_LEADS: Duration = Duration::from_secs(60);
+
+fn log_leads() -> bool {
+    let said = LOG_SAID.lock().ok().and_then(|t| *t);
+    said.is_some_and(|t| t.elapsed() < LOG_LEADS)
+}
+
 /// Called whenever the VRChat user changes (login, logout, location update).
 pub fn set_me(u: Option<&UserInfo>) {
     if let Ok(mut m) = ME.lock() {
-        let before = m.as_ref().map(|m| m.location.clone());
+        let before = m.as_ref().map(|m| (m.id.clone(), m.location.clone()));
         *m = u.map(|u| Me {
             id: u.id.clone(),
             name: u.display_name.clone(),
-            location: u.location.clone(),
+            location: match &before {
+                Some((id, l)) if *id == u.id && log_leads() => l.clone(),
+                _ => u.location.clone(),
+            },
         });
         // entering or leaving an instance: tell the hubs now, also while the slow tray interval runs
-        if before.is_some() && before != m.as_ref().map(|m| m.location.clone()) {
+        if before.is_some_and(|(_, l)| Some(l) != m.as_ref().map(|m| m.location.clone())) {
             SYNC_NOW.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+/// Where VRChat's API says I am, once a minute. It also corrects a wrong line in the log.
+pub fn confirm_location(id: &str, location: &str) {
+    if !log_leads() {
+        move_to(Some(id), location);
+    }
+}
+
+/// Take over a new location and tell the hubs at once.
+fn move_to(id: Option<&str>, location: &str) {
+    let Ok(mut m) = ME.lock() else { return };
+    let Some(m) = m.as_mut() else { return };
+    if id.is_none_or(|id| id == m.id) && m.location != location {
+        m.location = location.to_owned();
+        SYNC_NOW.store(true, Ordering::SeqCst);
     }
 }
 
@@ -127,7 +160,70 @@ pub struct WpState {
 
 pub enum WpMsg {
     Synced(Box<SyncResp>),
+    /// Who is around now, pushed by the server: the last sync answer with the change in it.
+    Around(Box<SyncResp>),
     State(WpState),
+}
+
+/// The push connection, seen from the sync thread.
+#[derive(Default)]
+struct Push {
+    live: Option<live::Live>,
+    /// Counts the connections, so a late word from an old one is not taken for the current one.
+    number: u32,
+    /// Connections in a row that never came up or broke at once.
+    fails: u32,
+    retry_at: Option<Instant>,
+}
+
+impl Push {
+    /// Connect if there is no connection and it is time to try.
+    fn keep_up(&mut self, srv: &mut Server, tx: &Sender<(u32, live::Event)>) {
+        if self.live.is_some() || self.retry_at.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
+        self.number += 1;
+        let n = self.number;
+        self.live = srv.listen(tx.clone(), move |e| (n, e)).ok();
+    }
+
+    /// The connection is gone. Returns how long to wait before the sync that brings what was
+    /// missed and connects again; `None` = the next regular one will do.
+    fn closed(&mut self, open: Duration) -> Option<Duration> {
+        self.live = None;
+        if open >= Duration::from_secs(60) {
+            // it worked: a new server version, or the network came back
+            self.fails = 0;
+            self.retry_at = None;
+            return Some(Duration::from_millis(1_000 + (spread() * 9_000.0) as u64));
+        }
+        self.fails = self.fails.saturating_add(1);
+        let wait = Duration::from_secs(wait_after_failure(self.fails, spread()));
+        self.retry_at = Some(Instant::now() + wait);
+        None
+    }
+
+    /// Logged out or another account.
+    fn stop(&mut self) {
+        self.number += 1;
+        self.live = None;
+        self.retry_at = None;
+    }
+}
+
+/// 0 to 1, different in every app, so they don't all call the server in the same moment.
+fn spread() -> f64 {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis());
+    f64::from(ms) / 1000.0
+}
+
+fn state_with(before: &WpState, resp: &SyncResp) -> WpState {
+    WpState {
+        globals: waypoint::globals(resp),
+        ..before.clone()
+    }
 }
 
 fn server(cfg: &Config) -> Result<Server, String> {
@@ -140,7 +236,8 @@ fn server(cfg: &Config) -> Result<Server, String> {
 /// Every minute (the server can change that) while at least one hub is shared, every 2
 /// minutes otherwise (just the global hub list), less often in the tray or while the server
 /// cannot be reached: send my presence, get changed hubs and who
-/// is around.
+/// is around. In between the server pushes what changes (see `vrcwaypoint::live`), and entering or
+/// leaving an instance is reported at once.
 pub fn start_sync(tx: UnboundedSender<Msg>) {
     std::thread::Builder::new()
         .name("waypoint-sync".into())
@@ -150,8 +247,58 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
             let mut last_state = WpState::default();
             let mut me_age = 0u32;
             let mut fails = 0u32;
+            let (push_tx, push_rx) = std::sync::mpsc::channel();
+            let mut push = Push::default();
+            let mut last_resp: Option<SyncResp> = None;
+            let mut last_counts: Option<LiveMsg> = None;
+            let mut was_in: Vec<String> = Vec::new();
+            let mut log = Watcher::default();
             loop {
-                std::thread::sleep(Duration::from_millis(1000));
+                // a second passes, or something is pushed
+                let first = push_rx.recv_timeout(Duration::from_millis(1000)).ok();
+                let mut moved = false;
+                let mut soon: Option<Duration> = None;
+                for (n, e) in first
+                    .into_iter()
+                    .chain(std::iter::from_fn(|| push_rx.try_recv().ok()))
+                {
+                    if n != push.number {
+                        continue;
+                    }
+                    match e {
+                        live::Event::Open => soon = Some(Duration::ZERO),
+                        live::Event::Closed(open) => soon = soon.or(push.closed(open)),
+                        live::Event::Msg(LiveMsg::Sync) => {
+                            soon = Some(Duration::from_millis((spread() * 1_500.0) as u64));
+                        }
+                        live::Event::Msg(m) => {
+                            if let Some(r) = last_resp.as_mut() {
+                                came_or_went(r, &m);
+                                moved |= live::apply(r, &m);
+                            }
+                            if matches!(m, LiveMsg::Counts { .. }) {
+                                last_counts = Some(m);
+                            }
+                        }
+                    }
+                }
+                if let Some(wait) = soon {
+                    next = next.min(Instant::now() + wait);
+                }
+                if let (true, Some(r)) = (moved, &last_resp) {
+                    last_state = state_with(&last_state, r);
+                    let state = Msg::Wp(WpMsg::State(last_state.clone()));
+                    let around = Msg::Wp(WpMsg::Around(Box::new(r.clone())));
+                    if tx.unbounded_send(state).is_err() || tx.unbounded_send(around).is_err() {
+                        return;
+                    }
+                }
+                if let Some(place) = log.poll() {
+                    if let Ok(mut t) = LOG_SAID.lock() {
+                        *t = Some(Instant::now());
+                    }
+                    move_to(None, &place);
+                }
                 let forced = SYNC_NOW.swap(false, Ordering::SeqCst);
                 if !forced && Instant::now() < next {
                     continue;
@@ -172,6 +319,8 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
                         }
                     }
                     conn = None;
+                    push.stop();
+                    last_resp = None;
                     next = Instant::now() + Duration::from_secs(2);
                     continue;
                 }
@@ -202,6 +351,8 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
                 let shared = cfg.homeworlds.iter().any(|h| h.remote.is_some());
                 let key = (cfg.server.url.clone(), m.id.clone(), m.name.clone());
                 if conn.as_ref().map(|c| &c.0) != Some(&key) {
+                    push.stop();
+                    last_resp = None;
                     match Server::new(&cfg.server.url, &m.id, &m.name) {
                         Ok(s) => conn = Some((key, s)),
                         Err(e) => {
@@ -230,6 +381,14 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
                         (vrchat && is_home(&m.location, &inst)).then(|| r.id.clone())
                     })
                     .collect();
+                // I came or went: the player count of that hub is out of date
+                for h in &cfg.homeworlds {
+                    let id = h.remote.as_ref().map(|r| &r.id);
+                    if id.is_some_and(|id| home_in.contains(id) != was_in.contains(id)) {
+                        crate::state::check_count(&h.id);
+                    }
+                }
+                was_in.clone_from(&home_in);
                 // only for a server that knows about instances: an older one refuses the field
                 let inside: BTreeMap<String, u32> = last_state
                     .globals
@@ -250,8 +409,16 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
                 };
                 let wait;
                 match srv.sync(&req) {
-                    Ok(resp) => {
+                    Ok(mut resp) => {
                         fails = 0;
+                        // the server reuses its count for a few seconds; a pushed one can be newer
+                        if let Some(c) = &last_counts {
+                            live::apply(&mut resp, c);
+                        }
+                        last_resp = Some(resp.clone());
+                        if resp.live {
+                            push.keep_up(srv, &push_tx);
+                        }
                         // The account (developer flag, Discord name) only comes with a login, and a
                         // saved session skips that: ask for it now and then, so a change on the
                         // server (new developer, renamed Discord) reaches the app.
@@ -296,15 +463,10 @@ pub fn start_sync(tx: UnboundedSender<Msg>) {
                         // "Link Discord" is not an outage: wait until the user did it.
                         let need = waypoint::is_discord_required(&e);
                         fails = fails.saturating_add(1);
-                        let spread = f64::from(
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map_or(0, |d| d.subsec_millis()),
-                        ) / 1000.0;
                         wait = if need {
                             3600
                         } else {
-                            wait_after_failure(fails, spread)
+                            wait_after_failure(fails, spread())
                         };
                         let st = WpState {
                             link: if need {
@@ -391,20 +553,45 @@ pub fn handle(store: AppStore, m: WpMsg) {
             if changed {
                 crate::state::REFRESH_COUNTS.store(true, Ordering::SeqCst);
             }
-            let around = waypoint::around(&store.cfg.peek(), &resp);
-            let mut people = store.people;
-            let cur = people.peek().clone();
-            if cur.launcher != around.launcher
-                || cur.in_game != around.in_game
-                || cur.home != around.home
-            {
-                let mut p = cur;
-                p.launcher = around.launcher;
-                p.in_game = around.in_game;
-                p.home = around.home;
-                people.set(p);
-            }
+            show_around(store, &resp);
         }
+        WpMsg::Around(resp) => show_around(store, &resp),
+    }
+}
+
+fn show_around(store: AppStore, resp: &SyncResp) {
+    let around = waypoint::around(&store.cfg.peek(), resp);
+    let mut people = store.people;
+    let cur = people.peek().clone();
+    if cur.launcher != around.launcher || cur.in_game != around.in_game || cur.home != around.home {
+        let mut p = cur;
+        p.launcher = around.launcher;
+        p.in_game = around.in_game;
+        p.home = around.home;
+        people.set(p);
+    }
+}
+
+/// A member entered or left a hub's instance: look at its player count again. `before` is the
+/// picture without the change.
+fn came_or_went(before: &SyncResp, m: &LiveMsg) {
+    let LiveMsg::Presence {
+        hub_id,
+        account_id,
+        state,
+    } = m
+    else {
+        return;
+    };
+    let was = live::state_of(before, hub_id, account_id);
+    let home = Some(PresenceState::Home);
+    if (was == home) == (*state == home) {
+        return;
+    }
+    let Ok(cfg) = Config::load() else { return };
+    let hub = (cfg.homeworlds.iter()).find(|h| h.remote.as_ref().is_some_and(|r| &r.id == hub_id));
+    if let Some(h) = hub {
+        crate::state::check_count(&h.id);
     }
 }
 

@@ -21,6 +21,9 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 ureq = { version = "3", features = ["json"] }
 # Steam live update: talks to Steam's local debugging port (already in the tree via dioxus)
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+# the push connection to our server (both already in the tree via ureq, same provider)
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+webpki-roots = "1"
 rpassword = "7"
 keyring-core = "1"
 # updater: signed manifests (Ed25519) and checksums

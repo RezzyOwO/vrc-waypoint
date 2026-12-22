@@ -2331,7 +2331,7 @@ fn EditorDialog(editor: Editor) -> Element {
                 span { class: "hm-badge", Icon { i: if is_new { I::Sparkles } else { I::Pencil }, size: 16 } }
                 div {
                     div { class: "hm-title", "{title}" }
-                    div { class: "hm-sub", if is_new { "A shared home instance for you and your friends." } else { "Change the world, name or who can join." } }
+                    div { class: "hm-sub", if is_new { "A shared home instance for you and your friends." } else if was_global { "Change the world or name for everyone." } else { "Change the world, name or who can join." } }
                 }
             }
             // the world, looked up as soon as a valid ID or link is in the field below
@@ -2392,28 +2392,31 @@ fn EditorDialog(editor: Editor) -> Element {
                     p { class: "hm-hint", "Name it after your crew or the vibe, like " b { "{name_idea}" } ". Friends see this name." }
                 }
             }
-            div { class: "hm-field",
-                span { class: "hm-lab", Icon { i: I::Lock, size: 14 } "Who can join" }
-                div { class: "hm-types", role: "radiogroup", "aria-label": "Who can join",
-                    for (code, name, desc, ico) in ACCESS_TYPES {
-                        button {
-                            key: "{code}",
-                            class: "hm-type",
-                            r#type: "button",
-                            role: "radio",
-                            "aria-checked": "{access == code}",
-                            "data-on": "{access == code}",
-                            onclick: move |_| form.write().access = code.to_string(),
-                            span { class: "hm-type-ico", Icon { i: ico, size: 16 } }
-                            span { class: "hm-type-text",
-                                span { class: "hm-type-name", "{name}" }
-                                span { class: "hm-type-desc", "{desc}" }
+            // global hubs: the server sets who owns the instance and lets everyone in
+            if !global_hub() {
+                div { class: "hm-field",
+                    span { class: "hm-lab", Icon { i: I::Lock, size: 14 } "Who can join" }
+                    div { class: "hm-types", role: "radiogroup", "aria-label": "Who can join",
+                        for (code, name, desc, ico) in ACCESS_TYPES {
+                            button {
+                                key: "{code}",
+                                class: "hm-type",
+                                r#type: "button",
+                                role: "radio",
+                                "aria-checked": "{access == code}",
+                                "data-on": "{access == code}",
+                                onclick: move |_| form.write().access = code.to_string(),
+                                span { class: "hm-type-ico", Icon { i: ico, size: 16 } }
+                                span { class: "hm-type-text",
+                                    span { class: "hm-type-name", "{name}" }
+                                    span { class: "hm-type-desc", "{desc}" }
+                                }
                             }
                         }
                     }
-                }
-                if !is_standard {
-                    p { class: "hm-note", Icon { i: I::Info, size: 13 } "This hub keeps its current type until you pick one of the above." }
+                    if !is_standard {
+                        p { class: "hm-note", Icon { i: I::Info, size: 13 } "This hub keeps its current type until you pick one of the above." }
+                    }
                 }
             }
             div { class: "hm-row2",
@@ -2439,7 +2442,7 @@ fn EditorDialog(editor: Editor) -> Element {
                     }
                 }
             }
-            p { class: "hm-owner", Icon { i: I::Crown, size: 13 } if me.is_some() { "You are the owner of the instance." } else { "Log in to VRChat first: you will be the owner of the instance." } }
+            p { class: "hm-owner", Icon { i: I::Crown, size: 13 } if global_hub() { "Runs through the Waypoint account: VRChat shows it as the host." } else if me.is_some() { "You are the owner of the instance." } else { "Log in to VRChat first: you will be the owner of the instance." } }
             if is_new && store.wp.read().developer {
                 div { class: "hm-toggle",
                     span { class: "hm-type-ico", Icon { i: I::Globe, size: 16 } }

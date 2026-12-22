@@ -41,7 +41,8 @@ struct Shut {
 /// The counts every sync needs, the same for everyone.
 #[derive(Clone, Default)]
 pub struct Live {
-    at: i64,
+    /// When it was counted.
+    pub at: i64,
     /// Waypoint users around, for the global hubs.
     pub online: i64,
     filled: Vec<Filled>,
@@ -62,6 +63,13 @@ pub async fn live(ctx: &Ctx) -> ApiResult<Live> {
     if let Some(l) = cached {
         return Ok(l);
     }
+    let l = count(ctx).await?;
+    LIVE.set(Some(l.clone()));
+    Ok(l)
+}
+
+/// Count now, without the short memory.
+pub async fn count(ctx: &Ctx) -> ApiResult<Live> {
     let seats_after = [n(ctx.now - seat_ttl(ctx))];
     let shut_after = [n(ctx.now - CLOSED_SECS), n(i64::from(CLOSED_REPORTS))];
     let (online, filled, shut) = futures_util::join!(
@@ -79,17 +87,26 @@ pub async fn live(ctx: &Ctx) -> ApiResult<Live> {
             &shut_after,
         ),
     );
-    let l = Live {
+    Ok(Live {
         at: ctx.now,
         online: online?,
         filled: filled?,
         shut: shut?,
-    };
-    LIVE.set(Some(l.clone()));
-    Ok(l)
+    })
 }
 
 impl Live {
+    /// People and instances per global hub that has somebody in it.
+    pub fn totals(&self) -> BTreeMap<String, GlobalCount> {
+        let mut out: BTreeMap<String, GlobalCount> = BTreeMap::new();
+        for f in self.filled.iter().filter(|f| f.inside > 0) {
+            let c = out.entry(f.hub_id.clone()).or_default();
+            c.here += f.inside;
+            c.instances += 1;
+        }
+        out
+    }
+
     pub fn place(&self, hub: &str, per_instance: u32, mine: Option<u32>) -> GlobalPlace {
         let rows = || self.filled.iter().filter(|f| f.hub_id == hub);
         let taken: BTreeMap<u32, u32> = rows().map(|f| (f.number, f.people)).collect();
@@ -107,14 +124,15 @@ impl Live {
     }
 }
 
+#[derive(Deserialize)]
+struct Seat {
+    hub_id: String,
+    number: u32,
+}
+
 /// The places I hold: hub id -> instance number.
 pub async fn mine(ctx: &Ctx, me: &Me) -> ApiResult<BTreeMap<String, u32>> {
-    #[derive(Deserialize)]
-    struct R {
-        hub_id: String,
-        number: u32,
-    }
-    Ok(db::all::<R>(
+    Ok(db::all::<Seat>(
         &ctx.db,
         "SELECT hub_id, number FROM seats WHERE account_id = ? AND seen_at > ?",
         &[s(&me.id), n(ctx.now - seat_ttl(ctx))],
@@ -125,8 +143,9 @@ pub async fn mine(ctx: &Ctx, me: &Me) -> ApiResult<BTreeMap<String, u32>> {
     .collect())
 }
 
-/// What a sync says about where I am. Somebody who hides is not counted anywhere.
-pub async fn report(ctx: &Ctx, me: &Me, req: &SyncReq) -> ApiResult<()> {
+/// What a sync says about where I am. Somebody who hides is not counted anywhere. Returns where I
+/// was counted before: hub id -> instance number.
+pub async fn report(ctx: &Ctx, me: &Me, req: &SyncReq) -> ApiResult<BTreeMap<String, u32>> {
     let inside: Vec<(&String, u32)> = req
         .inside
         .iter()
@@ -141,7 +160,10 @@ pub async fn report(ctx: &Ctx, me: &Me, req: &SyncReq) -> ApiResult<()> {
         left.push_str(&format!(" AND hub_id NOT IN ({marks})"));
         args.extend(inside.iter().map(|(h, _)| s(h)));
     }
-    let mut stmts = vec![(left.as_str(), args)];
+    let was_sql =
+        "SELECT hub_id, number FROM seats WHERE account_id = ? AND inside = 1 AND seen_at > ?";
+    let was_args = vec![s(&me.id), n(ctx.now - seat_ttl(ctx))];
+    let mut stmts = vec![(was_sql, was_args), (left.as_str(), args)];
     for (hub, number) in &inside {
         stmts.push((
             "INSERT INTO seats (account_id, hub_id, number, inside, seen_at) \
@@ -151,8 +173,8 @@ pub async fn report(ctx: &Ctx, me: &Me, req: &SyncReq) -> ApiResult<()> {
             vec![s(&me.id), s(hub), n(i64::from(*number)), n(ctx.now)],
         ));
     }
-    db::batch(&ctx.db, stmts).await?;
-    Ok(())
+    let was = db::batch_reading_first::<Seat>(&ctx.db, stmts).await?;
+    Ok(was.into_iter().map(|r| (r.hub_id, r.number)).collect())
 }
 
 /// Keep a place for me in the instance I should go to.

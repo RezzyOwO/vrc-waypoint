@@ -3,11 +3,14 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde::Deserialize;
+use vrcwaypoint_shared::rules::MAX_INSTANCES;
 use vrcwaypoint_shared::wire::*;
+use worker::console_error;
 
 use crate::auth::Me;
 use crate::db::{self, n, s};
 use crate::hubs;
+use crate::live::{self, Note, Push};
 use crate::places;
 use crate::util::*;
 use crate::Ctx;
@@ -28,6 +31,26 @@ fn parse_state(x: &str) -> PresenceState {
     }
 }
 
+/// The state others see in one hub: being in its home instance only shows there.
+fn state_in(state: PresenceState, home_in: &[String], hub: &str) -> PresenceState {
+    if state != PresenceState::Launcher && home_in.iter().any(|h| h == hub) {
+        PresenceState::Home
+    } else if state == PresenceState::Home {
+        PresenceState::InGame
+    } else {
+        state
+    }
+}
+
+/// My presence row from before this sync.
+#[derive(Deserialize)]
+struct Before {
+    state: String,
+    home_in: String,
+    appear_offline: i64,
+    seen_at: i64,
+}
+
 #[derive(Deserialize)]
 struct RosterRow {
     hub_id: String,
@@ -41,7 +64,12 @@ pub async fn sync(ctx: &Ctx, me: &Me, req: SyncReq) -> ApiResult<SyncResp> {
         return Err(api_err(400, "bad_request", "Too many hubs in one sync."));
     }
     // only real hub ids are stored, not whatever text a client sends
-    let home_in: Vec<&String> = req.home_in.iter().filter(|h| is_random_id(h)).collect();
+    let home_in: Vec<String> = req
+        .home_in
+        .iter()
+        .filter(|h| is_random_id(h))
+        .cloned()
+        .collect();
     let home_json = serde_json::to_string(&home_in)?;
     // the presence write and the two reads do not depend on each other: one wait, not three
     let presence_args = [
@@ -52,13 +80,21 @@ pub async fn sync(ctx: &Ctx, me: &Me, req: SyncReq) -> ApiResult<SyncResp> {
         n(ctx.now),
     ];
     let seen_args = [n(ctx.now), s(&me.id), n(ctx.now - 600)];
-    let (saved, rows, live, notes, seat, my_seats, _) = futures_util::join!(
-        db::run(
+    let (before, rows, live, notes, seat, my_seats, _) = futures_util::join!(
+        db::batch_reading_first::<Before>(
             &ctx.db,
-            "INSERT INTO presence (account_id, state, home_in, appear_offline, seen_at) VALUES (?,?,?,?,?) \
-             ON CONFLICT(account_id) DO UPDATE SET state = excluded.state, home_in = excluded.home_in, \
-             appear_offline = excluded.appear_offline, seen_at = excluded.seen_at",
-            &presence_args,
+            vec![
+                (
+                    "SELECT state, home_in, appear_offline, seen_at FROM presence WHERE account_id = ?",
+                    vec![s(&me.id)],
+                ),
+                (
+                    "INSERT INTO presence (account_id, state, home_in, appear_offline, seen_at) VALUES (?,?,?,?,?) \
+                     ON CONFLICT(account_id) DO UPDATE SET state = excluded.state, home_in = excluded.home_in, \
+                     appear_offline = excluded.appear_offline, seen_at = excluded.seen_at",
+                    presence_args.to_vec(),
+                ),
+            ],
         ),
         hubs::my_hub_rows(ctx, me),
         places::live(ctx),
@@ -72,11 +108,12 @@ pub async fn sync(ctx: &Ctx, me: &Me, req: SyncReq) -> ApiResult<SyncResp> {
             &seen_args,
         ),
     );
-    saved?;
+    let before = before?.pop();
     let rows = rows?;
-    seat?;
+    let was_inside = seat?;
     let live = live?;
     let online = live.online;
+    let counted_at = live.at;
     // where I am now beats a place I took earlier
     let mut my_seats = my_seats?;
     if !req.appear_offline {
@@ -131,15 +168,53 @@ pub async fn sync(ctx: &Ctx, me: &Me, req: SyncReq) -> ApiResult<SyncResp> {
         args.push(n(ctx.now - crate::presence_ttl(ctx)));
         for r in db::all::<RosterRow>(&ctx.db, &sql, &args).await? {
             let home: Vec<String> = serde_json::from_str(&r.home_in).unwrap_or_default();
-            let mut state = parse_state(&r.state);
-            if state != PresenceState::Launcher && home.contains(&r.hub_id) {
-                state = PresenceState::Home;
-            }
+            let state = state_in(parse_state(&r.state), &home, &r.hub_id);
             roster.entry(r.hub_id).or_default().push(RosterEntry {
                 account_id: r.account_id,
                 state,
             });
         }
+    }
+
+    let mut inside = req.inside.clone();
+    inside.retain(|h, n| {
+        !req.appear_offline && at.contains_key(h) && (1..=MAX_INSTANCES).contains(n)
+    });
+    // what the others saw of me until now; an old row had already faded out
+    let before = before
+        .filter(|b| b.appear_offline == 0 && b.seen_at > ctx.now - crate::presence_ttl(ctx))
+        .map(|b| {
+            let home: Vec<String> = serde_json::from_str(&b.home_in).unwrap_or_default();
+            (parse_state(&b.state), home)
+        });
+    let after = (!req.appear_offline).then_some((req.state, home_in));
+    let mut push = Push {
+        count: before.is_some() != after.is_some() || was_inside != inside,
+        ..Push::default()
+    };
+    let seen_in = |p: &Option<(PresenceState, Vec<String>)>, hub: &str| {
+        p.as_ref().map(|(state, home)| state_in(*state, home, hub))
+    };
+    let differs: Vec<String> = normal_ids
+        .iter()
+        .filter(|h| seen_in(&before, h) != seen_in(&after, h))
+        .cloned()
+        .collect();
+    if live::available(ctx) {
+        match live::members_of(ctx, &differs).await {
+            Ok(members) => push
+                .notes
+                .extend(members.into_iter().map(|(hub_id, to)| Note {
+                    to: Some(to),
+                    msg: LiveMsg::Presence {
+                        state: seen_in(&after, &hub_id),
+                        account_id: me.id.clone(),
+                        hub_id,
+                    },
+                })),
+            Err(e) => console_error!("live members: {e}"),
+        }
+        live::send(ctx, push).await;
     }
 
     Ok(SyncResp {
@@ -149,6 +224,8 @@ pub async fn sync(ctx: &Ctx, me: &Me, req: SyncReq) -> ApiResult<SyncResp> {
         roster,
         global_online,
         places: at,
+        counted_at,
+        live: live::available(ctx),
         poll_secs: crate::poll_secs(ctx, false),
         poll_secs_idle: Some(crate::poll_secs(ctx, true)),
         announcements,

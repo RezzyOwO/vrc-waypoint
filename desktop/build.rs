@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     notices();
     starter(windows);
+    webview2_loader(windows);
 }
 
 /// Pack `THIRD-PARTY-NOTICES.txt` (500 KB of licence texts) to about 30 KB for
@@ -64,4 +65,46 @@ fn starter(windows: bool) {
     }
     let status = cmd.status().expect("running rustc for the starter");
     assert!(status.success(), "the starter did not compile");
+}
+
+/// GNU builds can't link Microsoft's WebView2 loader in (MSVC builds do), so the DLL travels inside
+/// the exe: `src/webview2.rs` takes it from OUT_DIR. It comes from the `webview2-com-sys` crate in
+/// Cargo.lock, so it always matches the bindings.
+fn webview2_loader(windows: bool) {
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("cargo sets {k}"));
+    if !windows || var("CARGO_CFG_TARGET_ENV") != "gnu" {
+        return;
+    }
+    let out = Command::new(var("CARGO"))
+        .args(["metadata", "--format-version=1", "--locked"])
+        .args(["--filter-platform", &var("TARGET")])
+        .output()
+        .expect("running cargo metadata");
+    assert!(
+        out.status.success(),
+        "cargo metadata: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let meta: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("reading cargo metadata");
+    let manifest = meta["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["name"] == "webview2-com-sys")
+        .and_then(|p| p["manifest_path"].as_str())
+        .expect("webview2-com-sys is a dependency on Windows");
+    let arch = match var("CARGO_CFG_TARGET_ARCH").as_str() {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        a => panic!("WebView2 does not support {a}"),
+    };
+    let dll = PathBuf::from(manifest)
+        .with_file_name(arch)
+        .join("WebView2Loader.dll");
+    let to = PathBuf::from(var("OUT_DIR")).join("WebView2Loader.dll");
+    std::fs::copy(&dll, to).unwrap_or_else(|e| panic!("copying {}: {e}", dll.display()));
+    println!("cargo:rerun-if-changed={}", dll.display());
+    println!("cargo:rerun-if-changed=../Cargo.lock");
 }

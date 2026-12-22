@@ -4925,7 +4925,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vrcwaypoint"
-version = "2026.1.0-alpha.1"
+version = "2026.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4934,6 +4934,7 @@ dependencies = [
  "getrandom 0.3.4",
  "keyring-core",
  "rpassword",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -4941,13 +4942,14 @@ dependencies = [
  "tungstenite",
  "ureq",
  "vrcwaypoint-shared",
+ "webpki-roots",
  "windows-native-keyring-store",
  "winreg",
 ]
 
 [[package]]
 name = "vrcwaypoint-desktop"
-version = "2026.1.0-alpha.1"
+version = "2026.0.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4966,7 +4968,7 @@ dependencies = [
 
 [[package]]
 name = "vrcwaypoint-shared"
-version = "2026.1.0-alpha.1"
+version = "2026.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5095,7 +5097,7 @@ dependencies = [
 
 [[package]]
 name = "waypoint-play"
-version = "2026.1.0-alpha.1"
+version = "2026.0.1"
 
 [[package]]
 name = "web-sys"

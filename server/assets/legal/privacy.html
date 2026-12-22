@@ -22,7 +22,7 @@
 <li><b>Your VRChat session.</b> The app sends your VRChat username, password and two-step code straight to VRChat (<code>api.vrchat.cloud</code>) to sign you in. The password is not saved. The session cookies VRChat returns are kept in Windows Credential Manager and are sent only to VRChat.</li>
 <li><b>Your Waypoint device key and session</b>, also in Windows Credential Manager. They prove to the Waypoint server that it is you.</li>
 <li><b>Settings and a cache</b>: your hubs, saved worlds, the Steam launch options Waypoint manages, pictures, and the last known state of your VRChat friends and hub members, so the app opens quickly.</li>
-<li><b>VRChat's own log file.</b> After VRChat closes, the app reads the end of it to see whether the game crashed and which instance you were in. The log is not uploaded.</li>
+<li><b>VRChat's own log file.</b> While VRChat runs, the app reads it to notice when you enter or leave an instance. After VRChat closes, it reads the end of it to see whether the game crashed. The log is not uploaded; your hubs only learn what is listed under <a href="#visible">who can see what</a>.</li>
 <li><b>A small log of the app itself</b> for finding errors. It is not uploaded.</li>
 </ul>
 <p>When you uninstall Waypoint, the saved logins are removed. The uninstaller asks whether to delete the settings and cache as well.</p>

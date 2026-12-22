@@ -73,7 +73,7 @@ if ($have -notcontains 'CHALLENGE_KEY') {
 }
 
 Write-Host ''
-foreach ($name in 'DISCORD_CLIENT_SECRET', 'DEVELOPER_DISCORD_IDS') {
+foreach ($name in 'DISCORD_CLIENT_SECRET', 'DEVELOPER_DISCORD_IDS', 'GLOBAL_HUB_OWNER') {
   if ($have -notcontains $name) {
     Write-Host "Still to set in the Cloudflare dashboard (see server/README.md): $name" -ForegroundColor Yellow
   }

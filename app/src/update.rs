@@ -43,17 +43,29 @@ pub fn repo() -> &'static str {
 
 /// The release tag CI keeps pointing at the newest develop build (the dev launcher's updates).
 pub const DEV_TAG: &str = "dev";
-/// The release tag for the newest `main` build (the main launcher's updates, for every user).
-pub const STABLE_TAG: &str = "stable";
+/// The channel of the `main` builds (the main launcher's updates, for every user). Each one is a
+/// release of its own, tagged `v<version>`.
+pub const STABLE_CHANNEL: &str = "stable";
 
-/// The release tag this copy updates from.
-pub fn release_tag() -> &'static str {
-    if crate::sys::is_dev() {
+fn channel_for(dev: bool) -> &'static str {
+    if dev {
         DEV_TAG
     } else {
-        STABLE_TAG
+        STABLE_CHANNEL
     }
 }
+
+/// Where GitHub's API has the release this launcher updates from: the one marked "Latest", or the
+/// rolling `dev` one.
+fn release_path(dev: bool) -> String {
+    let repo = repo_for(dev);
+    if dev {
+        format!("/repos/{repo}/releases/tags/{DEV_TAG}")
+    } else {
+        format!("/repos/{repo}/releases/latest")
+    }
+}
+
 /// Public halves of the update signing keys (Ed25519, base64 of the 32 raw bytes). An update counts
 /// when any of them signed it. The first is the one in use; a second is the spare whose private half
 /// stays offline, for when the first is lost or stolen (`vrcwaypoint release new-key`).
@@ -186,6 +198,10 @@ pub fn is_newer(m: &Manifest, me: &BuildInfo) -> bool {
     m.build != me.build && m.built_at >= me.built_at
 }
 
+/// The number of the test builds before the first release, 2026.0.1. It sorts above that release, so a
+/// server that still asks for it as the minimum would lock everyone out.
+const PRE_RELEASE_VERSION: &str = "2026.1.0-alpha.1";
+
 /// `YYYY.R.P` with an optional `-alpha.1` style tail, in an order that sorts like SemVer: a
 /// pre-release comes before its release, and numbers in the tail compare as numbers.
 /// `None` when the text is not such a version.
@@ -224,7 +240,7 @@ pub fn is_version(v: &str) -> bool {
 /// `min_built_at` from the signed manifest. A value that can't be read never locks anyone out.
 pub fn too_old(me: &BuildInfo, min_version: &str, min_built_at: u64) -> bool {
     let by_version = match (version_key(me.version), version_key(min_version)) {
-        (Some(mine), Some(min)) => mine < min,
+        (Some(mine), Some(min)) => min_version.trim() != PRE_RELEASE_VERSION && mine < min,
         _ => false,
     };
     by_version || me.built_at < min_built_at
@@ -377,7 +393,7 @@ impl Updater {
 
     pub fn check(&self, me: &BuildInfo) -> Result<Check> {
         let mut resp = self.api(
-            &format!("/repos/{}/releases/tags/{}", repo(), release_tag()),
+            &release_path(crate::sys::is_dev()),
             "application/vnd.github+json",
         )?;
         match resp.status().as_u16() {
@@ -410,7 +426,7 @@ impl Updater {
         let bytes = self.asset(man, 64 << 10, &mut |_, _| true)?;
         let sig = self.asset(sig, 1 << 10, &mut |_, _| true)?;
         let manifest = verify_manifest(&bytes, &String::from_utf8_lossy(&sig), PUBLIC_KEYS)?;
-        if manifest.channel != release_tag() {
+        if manifest.channel != channel_for(crate::sys::is_dev()) {
             bail!("update manifest is for another channel");
         }
         Ok(if is_newer(&manifest, me) {
@@ -857,6 +873,30 @@ mod tests {
         assert!(too_old(&me, "", 101));
         // nonsense from the server never locks the app
         assert!(!too_old(&me, "latest", 0));
+    }
+
+    #[test]
+    fn the_old_test_number_never_locks_a_release() {
+        let me = BuildInfo {
+            version: "2026.0.1",
+            build: "1111111",
+            built_at: 100,
+        };
+        assert!(!too_old(&me, PRE_RELEASE_VERSION, 0));
+        assert!(!too_old(&me, "2026.0.1", 0));
+        assert!(too_old(&me, "2026.0.2", 0));
+    }
+
+    #[test]
+    fn each_launcher_has_its_own_release() {
+        assert_eq!(
+            release_path(false),
+            "/repos/RezzyOwO/vrc-waypoint/releases/latest"
+        );
+        assert_eq!(
+            release_path(true),
+            "/repos/RezzyOwO/vrc-waypoint-dev/releases/tags/dev"
+        );
     }
 
     #[test]

@@ -7,6 +7,8 @@ for storage.
   name are claims the server can't verify.
 - Hubs, members, roles, invites (`/v1`) and a public invite page (`/i/<code>`).
 - `POST /v1/sync` is the one periodic call: presence in, changed hubs and roster out.
+- `GET /v1/live` is a WebSocket over which open apps are told about changes at once
+  ([Push](#push-to-open-apps)). Without it the next sync brings the same.
 - Presence is one small D1 row per account (coarse state + timestamp). No world names, no players.
 - Types and rules shared with the app live in `../shared`.
 - Public legal pages in English and German: `/terms` and `/nutzungsbedingungen`, `/privacy` and
@@ -27,6 +29,7 @@ cargo clippy --target wasm32-unknown-unknown -- -D warnings
 #   DISCORD_CLIENT_SECRET=local
 #   DISCORD_API=http://127.0.0.1:9911
 #   DEVELOPER_DISCORD_IDS=400000000000000001
+#   GLOBAL_HUB_OWNER=usr_11111111-2222-4333-8444-555555555555
 # A second run needs a fresh database: delete .wrangler/state and apply the migrations again.
 npx wrangler@4 d1 migrations apply DB --local --env local
 npx wrangler@4 dev --env local --port 8787
@@ -66,7 +69,7 @@ A release that needs a newer server: deploy production before the *Dev build* wo
    the redirect `https://waypoint.rezzyowo.net/v1/auth/discord/callback` and save.
 2. Run `deploy-prod.ps1`. It also creates the DNS record.
 3. In the Cloudflare dashboard, open Workers & Pages > `waypoint` > Settings > Variables and
-   Secrets and add `DISCORD_CLIENT_SECRET` and `DEVELOPER_DISCORD_IDS` as type *Secret*. Use the
+   Secrets and add `DISCORD_CLIENT_SECRET`, `DEVELOPER_DISCORD_IDS` and `GLOBAL_HUB_OWNER` as type *Secret*. Use the
    dashboard: pasting the Discord secret into `wrangler secret put` has failed before. Discord shows
    a secret only once; if it isn't saved anywhere, *Reset Secret* makes a new one, which then has to
    go into `waypoint-dev` too.
@@ -111,8 +114,10 @@ Secrets are never in git, and each Worker has its own.
 | `DISCORD_CLIENT_SECRET` | secret | Discord OAuth secret, set in the Cloudflare dashboard. Register the redirect `<PUBLIC_URL>/v1/auth/discord/callback` in the Discord app |
 | `PUBLIC_URL` | var | public address of the Worker, used for the Discord redirect |
 | `DEVELOPER_DISCORD_IDS` | secret | comma separated Discord user ids allowed to create global hubs (Discord: Settings > Advanced > Developer Mode, then right click yourself > Copy User ID) |
+| `GLOBAL_HUB_OWNER` | secret | VRChat user id (`usr_…`) of the account that owns every global hub's instances. Without it, global hubs can't be created or moved, and existing ones keep the owner they were made with |
 | `POLL_SECS`, `POLL_SECS_IDLE` | var | sync interval for the app, changeable to save cost |
 | `LIVE_CACHE_SECS` | var | how long the counts of the global hubs are reused, 15 if missing; keeps database reads low |
+| `LIVE_JURISDICTION` | var | where the push object may run (`eu`); empty: anywhere |
 | `DOWNLOAD_URL` | var | https link where people get the app, shown on invite pages; empty: no link |
 | `MAINTENANCE` | var | `true` makes everything except bootstrap and login answer 503 |
 | `MIN_APP_VERSION` | var | shown to apps through `/v1/bootstrap`; older apps stay locked until they update, so publish that version first |
@@ -126,6 +131,11 @@ Developers create, edit and delete them in the app (up to 5). Everyone sees them
 
 - A global hub is one place with as many instances as it needs, up to 50: `Home`, `Home-2`,
   `Home-3`, and so on. Each holds `per_instance` people (1 to 80).
+- They all run through one VRChat account, `GLOBAL_HUB_OWNER`, which VRChat shows as the host. The
+  server puts it into every global hub's link, whatever the app sent, and makes the instance
+  Friends+ (public and group instances have no personal owner and stay as they are). The account
+  doesn't have to be online; only it can remove people. When it changes, apps follow with their next
+  sync; people who are in the old instance stay there until they next go to the hub.
 - `POST /v1/hubs/<id>/place` keeps a place for the caller in the lowest instance with room, or in
   the one they are already in. The table `seats` has one row per person and hub; a row counts for
   5 minutes without news.
@@ -138,6 +148,23 @@ Developers create, edit and delete them in the app (up to 5). Everyone sees them
   follow with their next sync.
 
 Deploy the server before an app that uses this. Needs migration `0007_global_instances.sql`.
+
+## Push to open apps
+
+One Durable Object (`src/live.rs`, binding `LIVE`) holds a WebSocket per open app. It stores nothing but
+its own alarm; the truth stays in D1. Kinds of messages (`LiveMsg` in `../shared/src/wire.rs`):
+
+- `presence`: a member of a hub came, went or changed state. Only that hub's members get it.
+- `counts`: people in the global hubs, to everyone. Changes within a second or more (up to 15 with many
+  apps) share one count, because counting reads a row per person online.
+- `sync`: a hub, its members or an announcement changed; the app syncs at once.
+
+The app reads VRChat's log to notice that the player entered or left an instance, and reports that with
+an extra sync. The regular sync stays and corrects whatever a lost message left wrong. The server can't
+notice that an app was closed: that person fades out after `POLL_SECS_IDLE` + 60 seconds.
+
+`Live` was added with a Durable Object migration (`[[migrations]]` in `wrangler.toml`). Cloudflare can't
+roll back to a version from before it: to undo it, deploy the older code with that entry still in place.
 
 ## Status and uptime
 
@@ -154,6 +181,9 @@ dev and production. Past that the server answers with errors until midnight UTC.
 120 requests an hour (one sync and one status a minute), so 100,000 are used up by about 200 people who
 keep it open 4 hours a day, or 35 who never close it. Use the $5/month plan for a public release, and set
 Cloudflare billing alerts: there is no hard spending cap.
+
+The push object has its own allowance (100,000 requests a day on the Free plan). It uses one request per
+connection, per change and per count; messages to the apps are free, and it sleeps in between.
 
 ## Remove a hub or an account
 

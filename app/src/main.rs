@@ -678,7 +678,7 @@ fn cmd_sign(
     previous: Option<&std::path::Path>,
 ) -> Result<()> {
     use vrcwaypoint::update::{self, AssetInfo, Manifest};
-    if channel != update::DEV_TAG && channel != update::STABLE_TAG {
+    if channel != update::DEV_TAG && channel != update::STABLE_CHANNEL {
         bail!("--channel must be dev or stable");
     }
     let secret = std::env::var("UPDATE_SIGNING_KEY").unwrap_or_default();
