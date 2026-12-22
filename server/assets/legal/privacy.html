@@ -1,0 +1,111 @@
+<h1>Privacy policy</h1>
+<p class="lead">What the Waypoint app and its server do with personal data, and what you can do about it.</p>
+<div class="short">
+<h2 class="k">In short</h2>
+<ul>
+<li><b>Only what hubs need.</b> No ads, no tracking, no analytics services. Your data is never sold.</li>
+<li><b>Your VRChat login stays with you.</b> It goes from your PC to VRChat, never to the Waypoint server.</li>
+<li><b>You choose what others see.</b> You can appear offline and turn off Discord status.</li>
+<li><b>Export or delete it yourself.</b> Both are in the app's settings.</li>
+</ul>
+<p>This box is only a summary. The details are below.</p>
+</div>
+
+<h2 id="controller">Who is responsible</h2>
+<p>The controller under the General Data Protection Regulation (GDPR) is the operator of VRC Waypoint ("Waypoint"):</p>
+<address><b>RezzyOwO</b><br><a href="mailto:support@rezzyowo.net">support@rezzyowo.net</a></address>
+<p>RezzyOwO is the name the operator uses online. Write to this address for anything about your data.</p>
+
+<h2 id="pc">What stays on your PC</h2>
+<p>The app keeps the following on your PC. None of it is sent to the Waypoint server unless this page says so.</p>
+<ul>
+<li><b>Your VRChat session.</b> The app sends your VRChat username, password and two-step code straight to VRChat (<code>api.vrchat.cloud</code>) to sign you in. The password is not saved. The session cookies VRChat returns are kept in Windows Credential Manager and are sent only to VRChat.</li>
+<li><b>Your Waypoint device key and session</b>, also in Windows Credential Manager. They prove to the Waypoint server that it is you.</li>
+<li><b>Settings and a cache</b>: your hubs, saved worlds, the Steam launch options Waypoint manages, pictures, and the last known state of your VRChat friends and hub members, so the app opens quickly.</li>
+<li><b>VRChat's own log file.</b> After VRChat closes, the app reads the end of it to see whether the game crashed and which instance you were in. The log is not uploaded.</li>
+<li><b>A small log of the app itself</b> for finding errors. It is not uploaded.</li>
+</ul>
+<p>When you uninstall Waypoint, the saved logins are removed. The uninstaller asks whether to delete the settings and cache as well.</p>
+<p>This is stored on your PC only because the app needs it to do what you ask of it.</p>
+
+<h2 id="server">What the Waypoint server stores</h2>
+<p>The data comes from your app, and your Discord id and username come from Discord when you link your account.</p>
+<div class="tbl"><table>
+<thead><tr><th>Data</th><th>Why</th><th>Kept until</th></tr></thead>
+<tbody>
+<tr><td><b>Discord</b>: user id and username. Waypoint asks Discord only for the <code>identify</code> permission. It does not store your e-mail, servers, friends or messages.</td><td data-k="Why">Your Waypoint account</td><td data-k="Kept until">You delete your account</td></tr>
+<tr><td><b>VRChat</b>: user id and display name, as reported by your app and not verified</td><td data-k="Why">So hub members recognise you</td><td data-k="Kept until">You delete your account</td></tr>
+<tr><td><b>Account</b>: public device key, creation time, last login, last contact (updated at most every 10 minutes)</td><td data-k="Why">Login, security, counting active users</td><td data-k="Kept until">You delete your account</td></tr>
+<tr><td><b>Sessions</b>: a hash of the session token and its dates</td><td data-k="Why">Keeping you signed in</td><td data-k="Kept until">30 days, or when you log out</td></tr>
+<tr><td><b>Hubs</b>: name, VRChat world and instance, members, roles, join dates</td><td data-k="Why">The main feature</td><td data-k="Kept until">The hub or your membership is deleted</td></tr>
+<tr><td><b>Invites</b>: a hash of the code, who made it, expiry and number of uses</td><td data-k="Why">Letting people join</td><td data-k="Kept until">7 days after expiry; revoked invites go at the next daily cleanup</td></tr>
+<tr><td><b>Removals</b>: that you were removed from a hub, and when</td><td data-k="Why">So old invites do not let a removed person back in</td><td data-k="Kept until">You join again, or the hub or your account is deleted</td></tr>
+<tr><td><b>Presence</b>: app open, in VRChat or in a hub's instance, your "appear offline" choice, and the time</td><td data-k="Why">Showing hub members who is around</td><td data-k="Kept until">Counts for a few minutes; deleted by the daily cleanup once older than an hour</td></tr>
+<tr><td><b>Global hub place</b>: which numbered instance of a global hub you are in or on your way to, and the time</td><td data-k="Why">Spreading people over instances that have room</td><td data-k="Kept until">Counts for about 5 minutes; deleted when you leave, or by the daily cleanup once older than an hour</td></tr>
+<tr><td><b>Closed instance reports</b>: hub, instance number, your account and the time</td><td data-k="Why">Not sending others to a closed instance</td><td data-k="Kept until">Counts for 24 hours, then deleted by the daily cleanup</td></tr>
+<tr><td><b>Discord sign-in code</b>: a hash of a one-time code with your Discord id and username</td><td data-k="Why">Finishing the sign-in</td><td data-k="Kept until">Used up at sign-in; valid for 2 minutes, leftovers go at the daily cleanup</td></tr>
+</tbody></table></div>
+<p>The server also records whether it was up and how many people were online, as plain numbers without names, for about 30 days.</p>
+<p>The server never receives your VRChat password or session, your VRChat friends list, or the worlds you visit outside your hubs.</p>
+
+<h2 id="basis">Why this is allowed</h2>
+<ul>
+<li><b>To provide the service you signed up for</b> (Art. 6(1)(b) GDPR): account, sign-in, hubs, invites, presence, places in global hubs, updates.</li>
+<li><b>Legitimate interests</b> (Art. 6(1)(f) GDPR): keeping Waypoint secure, limiting requests, preventing abuse, keeping removed people out of a hub, making backups, finding errors, counting how many people use Waypoint, answering messages, and defending against legal claims.</li>
+<li><b>Legal duties</b> (Art. 6(1)(c) GDPR): handling reports of illegal content and requests about your data rights.</li>
+</ul>
+<p>The Discord and VRChat details are needed for an account. You don't have to give them, but without them you can't use Waypoint. No decisions within the meaning of Art. 22 GDPR are made by automated means alone, and there is no profiling.</p>
+
+<h2 id="visible">Who can see what</h2>
+<ul>
+<li><b>Members of your hubs</b> see your VRChat name, id and profile picture (loaded from VRChat), your role, and whether you have the app open, are in VRChat or are in the hub's instance. <i>Appear offline</i> and <i>Hide when I am in the hub's world</i> in Settings, Privacy limit this.</li>
+<li><b>In global hubs</b> other people see only totals, never your name.</li>
+<li><b>Anyone with an invite link</b> sees the hub's name, its owner's VRChat name and the number of members.</li>
+<li><b>Your Discord profile</b> can show that you use Waypoint, what you are doing and your main hub's name (Rich Presence). It is on by default and goes from the app to the Discord app on your PC. You can turn it off or limit it in Settings, Privacy.</li>
+<li><b>The operator</b> can technically read the database, and does so only to run, repair and secure the service or where the law requires it.</li>
+</ul>
+
+<h2 id="services">Services involved</h2>
+<ul>
+<li><b>Cloudflare</b> hosts the server and database and processes data on the operator's behalf. The database and its backups are stored in the EU. Every request passes through Cloudflare, which sees your IP address. The Waypoint server uses the IP address for short-lived rate limits and does not store it in its database. Cloudflare is a US company certified under the EU-US Data Privacy Framework, and its <a href="https://www.cloudflare.com/cloudflare-customer-dpa/">data processing addendum</a> includes the EU standard contractual clauses. See its <a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a>.</li>
+<li><b>Discord</b> handles your sign-in and shows Rich Presence, under its own <a href="https://discord.com/privacy">privacy policy</a>.</li>
+<li><b>VRChat</b>: the app talks to VRChat from your PC with your own account, for example to load your friends, worlds, instances and pictures. VRChat's <a href="https://hello.vrchat.com/privacy">privacy policy</a> applies.</li>
+<li><b>GitHub</b>: the app checks GitHub for updates, downloads them there and loads the developer's picture from there, so GitHub sees your IP address. See its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</li>
+<li><b>Patreon</b> is only a link. It receives data only if you open it.</li>
+</ul>
+<p>These companies may process data outside the EU, including in the USA. Apart from them and the people listed above, nobody receives your data, unless the law requires it.</p>
+<p>Development builds of the app use a separate test server at waypoint-dev.rezzyowo.net, also at Cloudflare. It stores the same kinds of data, but its database is not limited to the EU and it has no daily backup files.</p>
+
+<h2 id="web">When you open these web pages</h2>
+<p>Waypoint sets no cookies on the legal pages and invite pages, runs no scripts there and loads nothing from other companies. To deliver a page, Cloudflare processes your IP address and the usual technical details your browser sends. The server's request logs are turned off.</p>
+
+<h2 id="email">When you write an e-mail or report something</h2>
+<p>Your message, address and name are used to answer you, handle your report and, if needed, prove how it was handled. E-mails to <a href="mailto:support@rezzyowo.net">support@rezzyowo.net</a> pass through Cloudflare and arrive in the operator's mailbox at an e-mail provider. They are deleted once the matter is settled and they are no longer needed, unless the law requires keeping them or a legal claim is open. If you report someone, they are not told who you are unless that can't be avoided.</p>
+<p>If you write on Discord instead, Discord's privacy policy applies there.</p>
+
+<h2 id="delete">Deleting your data</h2>
+<p>Settings, Account, Danger zone, <i>Delete Waypoint account</i> deletes your account and everything linked to it from the live database at once. A hub you own passes to another member (an admin first, otherwise the longest-standing member), or is deleted if nobody else is in it. Deleted data can remain in backups for a while: up to 14 days in the daily backup files and up to 30 days in Cloudflare's automatic database history. You can also ask for deletion by e-mail, for example if you no longer have the app.</p>
+<p>On your PC, the app then also signs you out of VRChat and removes the saved logins, your account key, the shared hubs and the saved copy of your friends. App settings, hubs you never shared and cached pictures and worlds stay until you uninstall Waypoint and choose to delete them.</p>
+<p>To cut the link with Discord as well, remove Waypoint in Discord under User Settings, Authorized Apps. Removing it there does not delete your Waypoint account.</p>
+
+<h2 id="rights">Your rights</h2>
+<p>You have the right to:</p>
+<ul>
+<li>know what is stored about you and get a copy (Art. 15 and 20 GDPR). In the app, Settings, Privacy, <i>Export my data</i> saves everything the server holds about you as a JSON file,</li>
+<li>have wrong data corrected (Art. 16) and have data deleted (Art. 17),</li>
+<li>have the use of your data restricted (Art. 18),</li>
+<li>complain to a data protection authority (Art. 77), for example where you live or work.</li>
+</ul>
+<p>For anything the app can't do, write to <a href="mailto:support@rezzyowo.net">support@rezzyowo.net</a>. You get an answer within one month. It costs nothing. The operator may ask for something that shows the account is yours, but not for more than needed.</p>
+<div class="warn">
+<p id="object"><b>Your right to object (Art. 21 GDPR).</b> Where your data is used because of legitimate interests, you can object at any time for reasons that arise from your particular situation. An e-mail is enough. Your data is then no longer used for this, unless there are compelling reasons that outweigh yours or it is needed for legal claims.</p>
+</div>
+
+<h2 id="security">Security</h2>
+<p>Connections are encrypted, the database is encrypted at rest, and session tokens and invite codes are stored only as hashes. No system is perfectly secure. If a breach puts you at high risk, you will be told, and the authorities and Discord will be informed where required.</p>
+
+<h2 id="age">Age</h2>
+<p>Waypoint is only for people aged 18 or over. If you believe a younger person has an account, please write to <a href="mailto:support@rezzyowo.net">support@rezzyowo.net</a> and it will be deleted.</p>
+
+<h2 id="changes">Changes</h2>
+<p>If this policy changes, the date at the top changes too. You are told in the app about changes that matter. There is also a <a href="/datenschutz" hreflang="de">German version</a>.</p>

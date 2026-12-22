@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help and ideas
+    url: https://discord.gg/kBvcwRaCdw
+    about: Ask a question or suggest something on Discord.
+  - name: Report a vulnerability
+    url: https://github.com/RezzyOwO/vrc-waypoint/blob/main/SECURITY.md
+    about: How to report a security problem privately.

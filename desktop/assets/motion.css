@@ -1,0 +1,95 @@
+/* Motion layer, loaded after style.css. Everything uses the one curve (--ease), moves a few pixels
+   and never overshoots. The Animations setting and Windows "reduce motion" switch all of it off
+   (rules at the end of style.css); only the toast's time line keeps running, since it is
+   information. Enter animations fill "backwards", see the tooltip note in style.css. */
+
+/* ---------- pages: enter from the side of the sidebar you moved towards ---------- */
+.page-anim { animation: page-move 320ms var(--ease) backwards; }
+@keyframes page-move { from { opacity: 0; transform: translateY(calc(var(--dir, 1) * 14px)); } }
+
+/* ---------- settings: panels slide the way the tabs run, sections follow each other ---------- */
+.tab-anim > * { animation-name: panel-in; }
+@keyframes panel-in { from { opacity: 0; transform: translateX(calc(var(--dir, 0) * 18px)); } }
+.tab-anim > .s-cols, .tab-anim > .s-three, .tab-anim > .s-four { animation: none; }
+.tab-anim :is(.s-cols, .s-three, .s-four) .s-sec { animation: panel-in 320ms var(--ease) backwards; }
+.tab-anim :is(.s-col, .s-three, .s-four) > .s-sec:nth-child(2) { animation-delay: 40ms; }
+.tab-anim :is(.s-col, .s-three, .s-four) > .s-sec:nth-child(3) { animation-delay: 80ms; }
+.tab-anim :is(.s-col, .s-three, .s-four) > .s-sec:nth-child(n+4) { animation-delay: 120ms; }
+
+/* ---------- one highlight that slides between tabs, hubs, launch modes and search results ---------- */
+/* The highlight is anchored to the active item. A web view without anchors keeps the plain look. */
+@supports (left: anchor(left)) {
+  .s-tabs, .switcher, .seg, .pal-list { position: relative; }
+  .s-tabs { anchor-scope: --s-tab; }
+  .switcher { anchor-scope: --sw-item; }
+  .seg { anchor-scope: --seg-item; }
+  .pal-list { anchor-scope: --pal-row; }
+  .s-tab[data-active="true"] { anchor-name: --s-tab; }
+  .sw-item[data-active="true"] { anchor-name: --sw-item; }
+  .seg-item[data-on="true"] { anchor-name: --seg-item; }
+  .pal-row[data-sel="true"] { anchor-name: --pal-row; }
+
+  .s-tab[data-active="true"]::after, .sw-item[data-active="true"]::after { content: none; }
+  .sw-item[data-active="true"], .seg-item[data-on="true"], .pal-row[data-sel="true"] { background: transparent; box-shadow: none; }
+  .sw-item, .seg-item, .pal-row { position: relative; z-index: 1; }
+
+  .s-tabs::after { content: ""; position: absolute; position-anchor: --s-tab; left: anchor(left); right: anchor(right); bottom: 0; height: 2px; background: var(--wp-accent); transition: left 320ms var(--ease), right 320ms var(--ease); }
+  .switcher:has(.sw-item[data-active="true"])::before, .seg::before, .pal-list:has(.pal-row)::before {
+    content: ""; position: absolute; top: anchor(top); bottom: anchor(bottom); left: anchor(left); right: anchor(right);
+    background: var(--bg-4); pointer-events: none; transition: left 300ms var(--ease), right 300ms var(--ease); }
+  .switcher::before { position-anchor: --sw-item; border-radius: var(--r-md); box-shadow: var(--sh-1); }
+  .seg::before { position-anchor: --seg-item; border-radius: 6px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%); }
+  .pal-list:has(.pal-row)::before { position-anchor: --pal-row; border-radius: var(--r-md); transition: top 140ms var(--ease), bottom 140ms var(--ease); }
+  .switcher:has(.sw-item[data-active="true"])::after { content: ""; position: absolute; position-anchor: --sw-item; left: calc(anchor(center) - 10px); bottom: 0; width: 20px; height: 2px; border-radius: 2px 2px 0 0; background: var(--wp-accent); transition: left 300ms var(--ease); }
+}
+
+/* ---------- lists: rows follow each other ---------- */
+.mem-row { animation: row-in 300ms var(--ease) backwards; }
+.mem-row:nth-child(3), .feed-row:nth-child(2) { animation-delay: 30ms; }
+.mem-row:nth-child(4), .feed-row:nth-child(3) { animation-delay: 60ms; }
+.mem-row:nth-child(5), .feed-row:nth-child(4) { animation-delay: 90ms; }
+.mem-row:nth-child(n+6), .feed-row:nth-child(n+5) { animation-delay: 120ms; }
+.pal-row { animation: fade-up 200ms var(--ease) backwards; }
+.pal-row:nth-child(2) { animation-delay: 20ms; }
+.pal-row:nth-child(3) { animation-delay: 40ms; }
+.pal-row:nth-child(4) { animation-delay: 60ms; }
+.pal-row:nth-child(n+5) { animation-delay: 80ms; }
+
+/* ---------- dialogs: the content settles in after the frame (invite and hub dialogs have their own) ---------- */
+.dx-dialog:not(.invite):not(.hubm) > :not(.dx-dialog-close) { animation: fade-up 280ms var(--ease) 40ms backwards; }
+.dx-dialog:not(.invite):not(.hubm) > :nth-child(n+4) { animation-delay: 80ms; }
+
+/* ---------- meters and charts fill up ---------- */
+.cap-fill { animation: fill-x 600ms var(--ease) 160ms backwards; }
+@keyframes fill-x { from { transform: scaleX(0); } }
+.adm-bar { transform-origin: bottom; animation: fill-y 420ms var(--ease) calc(80ms + var(--i, 0) * 10ms) backwards; }
+@keyframes fill-y { from { transform: scaleY(0); } }
+.st-bar { animation: wipe-x 600ms var(--ease) 120ms backwards; }
+@keyframes wipe-x { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* ---------- small feedback on hover and press ---------- */
+.dx-button { transition-timing-function: var(--ease); }
+.dx-button:active:not(:disabled) { transform: scale(.97); }
+.dx-switch, .dx-switch-thumb { transition-duration: 220ms; transition-timing-function: var(--ease); }
+.icon-btn svg, .wc svg, .acct-ib svg, .toast-x svg { transition: transform 200ms var(--ease); }
+.icon-btn:active svg, .wc:active svg, .acct-ib:active svg, .toast-x:active svg { transform: scale(.88); }
+.spin-hover svg { transition-duration: 420ms; }
+.spin-hover:hover svg { transform: rotate(60deg); }
+.nav-item svg { transition-duration: 220ms; }
+.nav-item:hover svg { transform: scale(1.08); }
+.nav-item:active svg { transform: scale(.96); }
+.nav-search, .onb-choice { transition: background 160ms var(--ease), color 160ms var(--ease), box-shadow 160ms var(--ease), transform 160ms var(--ease); }
+.nav-search:active, .onb-choice:active { transform: scale(.985); }
+.hub-row:hover .hero-img[data-ready="true"] { transform: scale(1.04); }
+
+/* check marks draw themselves */
+.toast[data-err="false"] .toast-ico path, .onb-ok-ico path, .active-tag path { stroke-dasharray: 24; animation: draw 380ms var(--ease) 120ms backwards; }
+@keyframes draw { from { stroke-dashoffset: 24; } }
+
+/* ---------- tray quick menu ---------- */
+.qm-in > * { animation: fade-up 220ms var(--ease) backwards; }
+.qm-in > :nth-child(2) { animation-delay: 20ms; }
+.qm-in > :nth-child(3) { animation-delay: 40ms; }
+.qm-in > :nth-child(4) { animation-delay: 60ms; }
+.qm-in > :nth-child(n+5) { animation-delay: 80ms; }
+.qm[data-anim="false"] .qm-in > * { animation: none; }

@@ -1,0 +1,37 @@
+[package]
+name = "waypoint-server"
+description = "VRC Waypoint server: a Cloudflare Worker (Rust, WASM) with D1"
+version = "2026.1.0-alpha.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+rust-version = "1.85"
+publish = false
+
+# Not part of the app workspace: own lockfile, wasm32 target. Build and deploy
+# with `worker-build --release` through wrangler (see README.md).
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vrcwaypoint-shared = { path = "../shared" }
+worker = { version = "0.9", features = ["d1"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ed25519-dalek = { version = "2", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+hmac = { version = "0.12", default-features = false }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3", default-features = false, features = ["async-await-macro"] }
+subtle = { version = "2", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+ureq = { version = "3", features = ["json"] }

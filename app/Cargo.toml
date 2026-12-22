@@ -1,0 +1,33 @@
+[package]
+name = "vrcwaypoint"
+description = "VRC Waypoint: launch groups of friends into the same VRChat instance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "vrcwaypoint"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+getrandom = "0.3"
+vrcwaypoint-shared = { path = "../shared" }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+ureq = { version = "3", features = ["json"] }
+# Steam live update: talks to Steam's local debugging port (already in the tree via dioxus)
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+rpassword = "7"
+keyring-core = "1"
+# updater: signed manifests (Ed25519) and checksums
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+sha2 = { version = "0.10", default-features = false }
+base64 = { version = "0.22", default-features = false, features = ["std"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-native-keyring-store = "1"

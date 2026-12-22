@@ -1,0 +1,9 @@
+# cargo-about settings for THIRD-PARTY-NOTICES.txt (see licenses/README.md).
+# A licence that is not in this list makes the command fail: check that it fits the GPL first.
+accepted = [
+    "Apache-2.0", "MIT", "MIT-0", "ISC", "BSD-1-Clause", "BSD-2-Clause", "BSD-3-Clause", "Zlib",
+    "BSL-1.0", "Unicode-3.0", "CC0-1.0", "0BSD", "Unlicense", "CDLA-Permissive-2.0", "GPL-3.0-only",
+]
+targets = ["x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

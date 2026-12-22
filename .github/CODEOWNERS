@@ -1,0 +1,6 @@
+# Every change needs review from the owner.
+* @RezzyOwO
+/.github/ @RezzyOwO
+/app/src/update.rs @RezzyOwO
+/desktop/src/updater.rs @RezzyOwO
+/server/ @RezzyOwO

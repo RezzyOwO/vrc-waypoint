@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["shared", "app", "desktop", "starter"]
+# the Worker builds for wasm32 with its own lockfile, so it is not part of this workspace
+exclude = ["server"]
+
+[workspace.package]
+# CalVer YYYY.R.P. Single source of truth for the app version.
+version = "2026.1.0-alpha.1"
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

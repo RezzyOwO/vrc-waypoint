@@ -1,0 +1,202 @@
+# Two Workers, deployed by hand (no GitHub Actions, see README.md):
+#   dev         this top part, waypoint-dev.rezzyowo.net, deploy-dev.ps1
+#   production  [env.production] below, waypoint.rezzyowo.net, deploy-prod.ps1
+# Each has its own database, secrets and rate limits. wrangler does not hand vars, databases or
+# rate limits down to an environment: add new ones to every part.
+name = "waypoint-dev"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "waypoint-dev.rezzyowo.net", custom_domain = true }]
+
+# Run the Worker near the D1 database: each handler does several database round trips in a row.
+[placement]
+mode = "smart"
+
+# No request logs, on either Worker: addresses of invite pages contain the invite code.
+[observability]
+enabled = false
+
+[build]
+command = "worker-build --release"
+
+[vars]
+POLL_SECS = "60"
+POLL_SECS_IDLE = "180"
+# How long the counts of the global hubs are reused (keeps database reads low)
+LIVE_CACHE_SECS = "15"
+MIN_APP_VERSION = "2026.1.0-alpha.1"
+MAINTENANCE = "false"
+# Discord login. The client id is public; DISCORD_CLIENT_SECRET is a secret (see README).
+DISCORD_CLIENT_ID = "1584242984164003893"
+PUBLIC_URL = "https://waypoint-dev.rezzyowo.net"
+# Where people without the app can get it; shown on invite pages. Empty: no link.
+DOWNLOAD_URL = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "waypoint-dev"
+database_id = "acbe8ad8-1f9a-4001-9f8e-f0e409c7475b"
+migrations_dir = "migrations"
+
+# Per address: registering and logging in
+[[ratelimits]]
+name = "RL_AUTH"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+# Per address: reading the public landing page and invite previews
+[[ratelimits]]
+name = "RL_PUBLIC"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
+# Per account and per address: joining with a code (slows down guessing)
+[[ratelimits]]
+name = "RL_JOIN"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }
+
+# Per account: creating and changing things
+[[ratelimits]]
+name = "RL_WRITE"
+namespace_id = "1004"
+simple = { limit = 30, period = 60 }
+
+# Per account: syncing and reading. The app syncs about once a minute, plus once for each change.
+[[ratelimits]]
+name = "RL_READ"
+namespace_id = "1005"
+simple = { limit = 60, period = 60 }
+
+# Per address: every call that needs a login, counted before the login is looked up. Generous,
+# because friends in one home or on one mobile network share an address.
+[[ratelimits]]
+name = "RL_API"
+namespace_id = "1006"
+simple = { limit = 600, period = 60 }
+
+[triggers]
+# every 5 minutes: health check for /v1/status; daily: cleanup (src/lib.rs DAILY_CRON)
+crons = ["*/5 * * * *", "17 3 * * *"]
+
+# Secrets (never in git, set for each Worker): see README.md.
+
+# Production: what every user's app talks to.
+[env.production]
+name = "waypoint"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "waypoint.rezzyowo.net", custom_domain = true }]
+
+[env.production.vars]
+POLL_SECS = "60"
+POLL_SECS_IDLE = "180"
+MIN_APP_VERSION = "2026.1.0-alpha.1"
+MAINTENANCE = "false"
+DISCORD_CLIENT_ID = "1584242984164003893"
+PUBLIC_URL = "https://waypoint.rezzyowo.net"
+# The installer that "Dev build" publishes from main. Works once the first release is public.
+DOWNLOAD_URL = "https://github.com/RezzyOwO/vrc-waypoint/releases/download/stable/VRC-Waypoint-Setup-stable.exe"
+
+# Kept in the EU (a jurisdiction can only be chosen when a database is made).
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "waypoint"
+database_id = "3d7ab216-c383-4e9f-8ae9-740ab14362fe"
+migrations_dir = "migrations"
+
+# Daily backups (src/backup.rs). The bucket deletes files after 14 days.
+[[env.production.r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "waypoint-backups"
+jurisdiction = "eu"
+
+# The same limits as dev, counted separately.
+[[env.production.ratelimits]]
+name = "RL_AUTH"
+namespace_id = "3001"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_PUBLIC"
+namespace_id = "3002"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_JOIN"
+namespace_id = "3003"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_WRITE"
+namespace_id = "3004"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_READ"
+namespace_id = "3005"
+simple = { limit = 60, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_API"
+namespace_id = "3006"
+simple = { limit = 600, period = 60 }
+
+# Local end-to-end tests only (`wrangler dev --env local`): same as above with limits high
+# enough for a test run. Never deploy this environment.
+[env.local]
+name = "waypoint-local"
+workers_dev = false
+routes = []
+
+[env.local.vars]
+LIVE_CACHE_SECS = "0"
+POLL_SECS = "60"
+POLL_SECS_IDLE = "180"
+MIN_APP_VERSION = "2026.1.0-alpha.1"
+MAINTENANCE = "false"
+DISCORD_CLIENT_ID = "1584242984164003893"
+PUBLIC_URL = "http://127.0.0.1:8787"
+DOWNLOAD_URL = ""
+
+[[env.local.d1_databases]]
+binding = "DB"
+database_name = "waypoint-dev"
+database_id = "acbe8ad8-1f9a-4001-9f8e-f0e409c7475b"
+migrations_dir = "migrations"
+
+[[env.local.r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "waypoint-backups-local"
+
+[[env.local.ratelimits]]
+name = "RL_AUTH"
+namespace_id = "2001"
+simple = { limit = 1000, period = 60 }
+
+[[env.local.ratelimits]]
+name = "RL_PUBLIC"
+namespace_id = "2002"
+simple = { limit = 1000, period = 60 }
+
+[[env.local.ratelimits]]
+name = "RL_JOIN"
+namespace_id = "2003"
+simple = { limit = 1000, period = 60 }
+
+[[env.local.ratelimits]]
+name = "RL_WRITE"
+namespace_id = "2004"
+simple = { limit = 1000, period = 60 }
+
+[[env.local.ratelimits]]
+name = "RL_READ"
+namespace_id = "2005"
+simple = { limit = 1000, period = 60 }
+
+[[env.local.ratelimits]]
+name = "RL_API"
+namespace_id = "2006"
+simple = { limit = 1000, period = 60 }
