@@ -1,0 +1,11 @@
+/target
+/desktop/gen
+*.vrcwaypoint.tmp
+# local test config / secrets never go in git
+.env
+*.local.toml
+/server/target
+/server/build
+/server/node_modules
+/server/.wrangler
+/server/.dev.vars

@@ -1,0 +1,112 @@
+name: Dev build
+
+# Builds the Windows app on Linux (cheaper than Windows runners), signs it, and replaces the
+# rolling pre-release: "dev" when run on develop (the dev launcher), "stable" when run on main
+# (the main launcher every user installs). The app's updater installs from there.
+# Never runs on its own (to save Actions minutes): start it by hand from
+# Actions > Dev build > Run workflow, on the develop or main branch.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force everyone to update to this build (older builds stop working until they do)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dev-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # main is published only from the public repository, develop only from the private one. Any other
+    # branch would be published as a signed dev build.
+    if: >-
+      (github.ref == 'refs/heads/main' && github.repository == 'RezzyOwO/vrc-waypoint') ||
+      (github.ref == 'refs/heads/develop' && github.repository == 'RezzyOwO/vrc-waypoint-dev')
+    # Holds UPDATE_SIGNING_KEY; the environment's branch rule keeps other branches away from it.
+    environment: release
+    # Actions are pinned to a commit: a moved tag can't change what runs next to the signing key.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2 # a merge into main and the release commit behind it (its text is the changelog)
+          persist-credentials: false # dependencies' build scripts run here: no token on disk
+      - name: Only clean releases on main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if [ -e release ]; then
+            echo "::error::main holds internal files, so develop was put there directly. Make the release with the release step."
+            exit 1
+          fi
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 nsis
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build info
+        run: |
+          echo "WAYPOINT_BUILD=${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "WAYPOINT_BUILT_AT=$(date +%s)" >> "$GITHUB_ENV"
+          echo "SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            echo "TAG=stable" >> "$GITHUB_ENV"; echo "INSTALLER_ARGS=" >> "$GITHUB_ENV"
+          else
+            echo "TAG=dev" >> "$GITHUB_ENV"; echo "INSTALLER_ARGS=-DCHANNEL=dev" >> "$GITHUB_ENV"
+          fi
+          echo "VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_ENV"
+      - name: Build app (Windows)
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p vrcwaypoint-desktop
+      # Built before the key is there: build scripts and macros of our dependencies run now, and
+      # must never run in a step that can read the signing key.
+      - name: Build the signing tool
+        run: cargo build --release --locked -p vrcwaypoint
+      - name: Sign
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          mkdir -p dist previous
+          # an earlier forced update stays forced: its minimum is in the release this one replaces
+          gh release download "$TAG" -D previous -p manifest.json -p manifest.json.sig \
+            || echo "::warning::No previous manifest; an earlier forced update is not carried over."
+          FORCE_ARG=(); if [ "$FORCE" = "true" ]; then FORCE_ARG=(--force); fi
+          cp target/x86_64-pc-windows-gnu/release/vrc-waypoint.exe dist/
+          # GNU builds load WebView2Loader.dll at run time (MSVC builds link it in): ship it alongside
+          WV=$(grep -A1 'name = "webview2-com-sys"' Cargo.lock | grep -m1 version | cut -d'"' -f2)
+          cp "$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path "*webview2-com-sys-$WV/x64/WebView2Loader.dll" | head -1)" dist/
+          target/release/vrcwaypoint release sign dist/vrc-waypoint.exe \
+            --out dist --build "$WAYPOINT_BUILD" --built-at "$WAYPOINT_BUILT_AT" --channel "$TAG" \
+            --previous previous "${FORCE_ARG[@]}"
+      - name: Installer
+        run: |
+          makensis -V2 $INSTALLER_ARGS -DVERSION="$VERSION" -DBUILD="$SHORT" \
+            -DEXE="$PWD/dist/vrc-waypoint.exe" -DDLL="$PWD/dist/WebView2Loader.dll" -DOUT="$PWD/dist/VRC-Waypoint-Setup-$TAG.exe" \
+            installer/vrc-waypoint.nsi
+          (cd dist && sha256sum vrc-waypoint.exe VRC-Waypoint-Setup-$TAG.exe > SHA256SUMS.txt)
+      - name: Publish the rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$TAG" = "stable" ]; then
+            TITLE=$(git log -1 --format=%s --grep='^Release-Of: ')
+            TITLE=${TITLE:-VRC Waypoint $VERSION}
+            git log -1 --format=%b --grep='^Release-Of: ' | sed '/^Release-Of: /d' > notes.md
+            printf '\n---\nNew here? Download and run **VRC-Waypoint-Setup-stable.exe** once. After that, Waypoint updates itself.\n' >> notes.md
+          else
+            TITLE="Dev build $SHORT"
+            echo "Automatic build of $GITHUB_REF_NAME at $SHORT. New here? Run VRC-Waypoint-Setup-$TAG.exe once; after that the app updates itself." > notes.md
+          fi
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "$TITLE" --notes-file notes.md

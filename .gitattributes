@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.vdf -text
+*.png binary
+*.ico binary
+*.woff2 binary
+*.rgba binary

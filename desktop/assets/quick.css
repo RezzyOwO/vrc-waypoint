@@ -1,0 +1,40 @@
+/* Tray quick menu (own small window). Flat surfaces, hairlines, one accent, one easing curve. */
+.qm { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 8px; border-radius: 12px; background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; outline: none; }
+.qm-in { display: flex; flex-direction: column; min-height: 0; flex: 1; animation: qm-in 160ms var(--ease) both; }
+@keyframes qm-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.qm[data-anim="false"] .qm-in { animation: none; }
+.qm-head { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 4px; flex-shrink: 0; }
+.qm-logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; background: var(--bg-3); color: var(--wp-accent); }
+.qm-title { flex: 1; min-width: 0; }
+.qm-name { color: var(--t1); font-size: var(--fs-base); font-weight: 500; line-height: 1.25; }
+.qm-sub { color: var(--t3); font-size: var(--fs-sm); line-height: 1.3; }
+.qm-go { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 36px; margin-bottom: 8px; flex-shrink: 0; border-radius: var(--r-md); background: var(--wp-go); color: var(--wp-go-ink); font-size: var(--fs-md); font-weight: 500; transition: background 140ms var(--ease), transform 140ms var(--ease); }
+.qm-go:hover { background: #5be3b0; }
+.qm-go:active { transform: scale(.985); }
+.qm-go[data-join="true"] { background: var(--wp-join); color: var(--wp-join-ink); }
+.qm-go[data-join="true"]:hover { background: #e4e8f4; }
+.qm-go[disabled] { background: var(--bg-4); color: var(--t3); pointer-events: none; }
+.qm-label { height: 24px; display: flex; align-items: center; padding: 0 4px; color: var(--t3); font-size: var(--fs-sm); flex-shrink: 0; }
+.qm-label b { font-weight: 400; color: var(--t4); margin-left: 6px; }
+.qm-mem { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 4px; flex-shrink: 0; }
+.qm-mem-name { flex: 1; min-width: 0; color: var(--t1); font-size: var(--fs-md); }
+.qm-mem-line { color: var(--t3); font-size: var(--fs-sm); max-width: 110px; }
+.qm-note { height: 32px; display: flex; align-items: center; padding: 0 4px; color: var(--t3); font-size: var(--fs-sm); flex-shrink: 0; }
+.qm-spacer { flex: 1; min-height: 0; }
+.qm-sep { height: 1px; margin: 6px 4px; background: var(--line); flex-shrink: 0; }
+.qm-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: var(--r-sm); flex-shrink: 0; color: var(--t2); font-size: var(--fs-md); transition: background 120ms var(--ease), color 120ms var(--ease); }
+.qm-item svg { color: var(--t3); }
+.qm-item:hover, .qm-item:focus-visible { background: var(--bg-3); color: var(--t1); }
+.qm-status { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; margin-top: 4px; border-radius: var(--r-sm); background: var(--bg-2); color: var(--t2); font-size: var(--fs-sm); flex-shrink: 0; }
+.qm-status[data-err="true"] { color: var(--secondary-error-color); }
+.qm-head[data-pick="true"]:hover { background: var(--bg-3); border-radius: var(--r-md); }
+.qm-head[data-pick="true"] { cursor: default; border-radius: var(--r-md); transition: background 120ms var(--ease); }
+.qm-chev { width: 7px; height: 7px; margin: 0 8px 3px 4px; border-right: 1.5px solid var(--t3); border-bottom: 1.5px solid var(--t3); transform: rotate(45deg); flex-shrink: 0; transition: transform 160ms var(--ease); }
+.qm-chev[data-open="true"] { transform: rotate(225deg); margin-bottom: -2px; }
+.qm-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; height: 32px; margin-bottom: 8px; flex-shrink: 0; border-radius: var(--r-md); background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); }
+.qm-seg button { all: unset; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--r-sm); color: var(--t3); font-size: var(--fs-sm); transition: background 140ms var(--ease), color 140ms var(--ease); }
+.qm-seg button:hover { color: var(--t1); }
+.qm-seg button[data-on="true"] { background: var(--bg-4); color: var(--t1); }
+.qm-item[data-on="true"] svg { color: var(--wp-accent); }
+.qm-item[disabled] { opacity: .45; pointer-events: none; }
+.qm-count { color: var(--t3); font-size: var(--fs-sm); }

@@ -1,0 +1,11 @@
+[package]
+name = "waypoint-play"
+description = "Tiny program behind Steam's Play button: starts VRChat in the current hub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# No dependencies, on purpose: desktop/build.rs compiles src/main.rs on its own and puts the
+# result inside the app, which writes it next to its data (see app/src/play.rs).
+[dependencies]

@@ -1,0 +1,34 @@
+[package]
+name = "vrcwaypoint-desktop"
+description = "VRC Waypoint desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "vrc-waypoint"
+path = "src/main.rs"
+
+[dependencies]
+vrcwaypoint = { path = "../app" }
+vrcwaypoint-shared = { path = "../shared" }
+dioxus = { version = "0.7", default-features = false, features = ["desktop", "launch", "macro", "html", "signals", "hooks", "document"] }
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+anyhow = "1"
+# already in the tree via the core crate; the world cache file
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# already in the tree via dioxus-desktop; only the timer is used (animations, toasts)
+tokio = { version = "1", default-features = false, features = ["time"] }
+# already in the tree via ureq and image; unpacks the licence notices
+flate2 = "1"
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+flate2 = "1"
+winresource = "0.1"

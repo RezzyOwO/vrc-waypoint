@@ -1,0 +1,38 @@
+"UserLocalConfigStore"
+{
+	"Broadcast"
+	{
+		"Permissions"		"1"
+	}
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"apps"
+				{
+					"10"
+					{
+						"LastPlayed"		"1700000000"
+						"LaunchOptions"		"-novid \"quoted\" C:\\path"
+					}
+					"438100"
+					{
+						"LastPlayed"		"1765900000"
+						"Playtime"		"12345"
+						"cloud"
+						{
+							"last_sync_state"		"synchronized"
+						}
+					}
+				}
+				"LastPlayedTimesSyncTime"		"1765900000"
+			}
+		}
+	}
+	"friends"
+	{
+		"PersonaName"		"Example"
+	}
+}
