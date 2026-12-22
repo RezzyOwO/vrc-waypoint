@@ -1,7 +1,7 @@
 [package]
 name = "waypoint-server"
 description = "VRC Waypoint server: a Cloudflare Worker (Rust, WASM) with D1"
-version = "2026.1.0-alpha.1"
+version = "2026.0.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 rust-version = "1.85"
@@ -35,3 +35,4 @@ strip = true
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 ureq = { version = "3", features = ["json"] }
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

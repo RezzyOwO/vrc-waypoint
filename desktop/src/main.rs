@@ -26,6 +26,8 @@ mod update_ui;
 mod updater;
 mod views;
 mod vrwin;
+#[cfg(windows)]
+mod webview2;
 mod worldcache;
 
 use dioxus::desktop::tao::dpi::LogicalSize;
@@ -69,6 +71,10 @@ fn main() {
     let invite = single::invite_arg(std::env::args());
     let req = invite.map_or(single::Request::Show, single::Request::Join);
     if !single::claim(&req) {
+        return;
+    }
+    #[cfg(windows)]
+    if !webview2::ready() {
         return;
     }
     if let Err(e) = vrcwaypoint::waypoint::leave_dev_server() {

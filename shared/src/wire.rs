@@ -297,6 +297,13 @@ pub struct SyncResp {
     /// Per global hub id (newer servers only).
     #[serde(default)]
     pub places: BTreeMap<String, GlobalPlace>,
+    /// When `places` and `global_online` were counted, server time (0: a server that doesn't say).
+    /// The newer of this and a pushed [`LiveMsg::Counts`] is right.
+    #[serde(default)]
+    pub counted_at: i64,
+    /// The server pushes changes over `GET /v1/live` (newer servers only).
+    #[serde(default)]
+    pub live: bool,
     pub poll_secs: u32,
     /// Seconds between syncs while the app sits in the tray (newer servers only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -304,6 +311,41 @@ pub struct SyncResp {
     /// Announcements that are running now (newest first, at most `MAX_ANNOUNCEMENTS_SHOWN`).
     #[serde(default)]
     pub announcements: Vec<Announcement>,
+}
+
+// ---------- push ----------
+
+/// People in one global hub.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GlobalCount {
+    /// Waypoint users in it, over all instances.
+    pub here: u32,
+    /// Instances with somebody in them.
+    pub instances: u32,
+}
+
+/// What the server sends over the WebSocket. Apps ignore a kind they don't know. The app sends
+/// nothing back.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LiveMsg {
+    /// The global hubs were counted again.
+    Counts {
+        /// Server time of the count, see [`SyncResp::counted_at`].
+        at: i64,
+        /// Waypoint users online.
+        online: u32,
+        /// By global hub id; a missing hub is empty.
+        hubs: BTreeMap<String, GlobalCount>,
+    },
+    /// A member of a hub came, went or changed state. `None` = offline.
+    Presence {
+        hub_id: String,
+        account_id: String,
+        state: Option<PresenceState>,
+    },
+    /// Something else changed (a hub, its members, an announcement): sync now.
+    Sync,
 }
 
 // ---------- announcements and admin ----------

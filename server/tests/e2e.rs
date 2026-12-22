@@ -823,10 +823,13 @@ fn removed_people_and_copied_ids() {
 /// The Discord user the local server knows as a developer (`DEVELOPER_DISCORD_IDS`).
 const DEV_DISCORD: u64 = 400000000000000001;
 
+/// The account the local server puts on every global hub (`GLOBAL_HUB_OWNER`).
+const HOST: &str = "usr_11111111-2222-4333-8444-555555555555";
+
 /// A global hub spreads people over instances: they fill in order, friends stay where they are,
 /// and one player's report never moves anybody else.
 #[test]
-#[ignore = "needs a running server with DEVELOPER_DISCORD_IDS=400000000000000001"]
+#[ignore = "needs a running server with DEVELOPER_DISCORD_IDS=400000000000000001 and GLOBAL_HUB_OWNER (README)"]
 fn global_hub_overflow() {
     let salt = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -852,6 +855,11 @@ fn global_hub_overflow() {
     assert_eq!(made.status, 201, "{:?}", made.body);
     assert_eq!(made.body["per_instance"], 2);
     let hub = made.body["id"].as_str().unwrap().to_owned();
+    // whoever makes it, the shared account is the owner, and it is always Friends+
+    let world = "wrld_c1644b5b-3ca4-45b4-97c6-a2a0de70d469";
+    let home = format!("{world}:Home~hidden({HOST})~region(eu)");
+    let night = format!("{world}:Night~hidden({HOST})~region(us)");
+    assert_eq!(made.body["location"], home.as_str());
     let path = format!("/v1/hubs/{hub}");
     let place = |u: &User, full: &[u32], closed: &[u32]| {
         call(
@@ -902,12 +910,13 @@ fn global_hub_overflow() {
     assert_eq!(sync(&p[1], json!({&hub: 999, "nope": 1}), false)["here"], 0);
 
     // closed: one report moves the reporter, three close it for everyone
-    call(
+    let r = call(
         "PUT",
         &path,
         t(&dev),
         Some(json!({"rev": 1, "location": LOC2})),
     );
+    assert_eq!(r.body["location"], night.as_str());
     assert_eq!(number(&p[0], &[], &[1]), 2);
     assert_eq!(number(&p[1], &[], &[]), 1);
     assert_eq!(number(&p[1], &[], &[1]), 2);
@@ -929,7 +938,7 @@ fn global_hub_overflow() {
     let r = place(&p[4], &[], &[]);
     assert_eq!(
         (r.body["number"].as_u64(), r.body["location"].as_str()),
-        (Some(1), Some(LOC))
+        (Some(1), Some(home.as_str()))
     );
 
     // nothing left, too much, not for players, not for normal hubs
@@ -954,6 +963,7 @@ fn global_hub_overflow() {
         t(&p[0]),
         Some(json!({"name":"x","location":LOC})),
     );
+    assert_eq!(own.body["location"], LOC, "personal hubs keep their owner");
     let own = format!("/v1/hubs/{}/place", own.body["id"].as_str().unwrap());
     assert_eq!(call("POST", &own, t(&p[0]), Some(json!({}))).status, 409);
     assert_eq!(call("POST", &own, t(&p[1]), Some(json!({}))).status, 404);
@@ -1013,4 +1023,138 @@ fn oversized_and_odd_requests() {
     let kept = export["presence"]["home_in"].as_str().unwrap();
     assert_eq!(kept, format!("[\"{id}\"]"));
     assert_eq!(call("DELETE", "/v1/me", t(&u), None).status, 204);
+}
+
+type Socket = tungstenite::WebSocket<std::net::TcpStream>;
+
+/// Open the push connection of `u` (plain http only: the local server).
+fn listen(u: &User) -> Socket {
+    use tungstenite::client::IntoClientRequest;
+    let host = base().trim_start_matches("http://").to_owned();
+    let mut req = format!("ws://{host}/v1/live")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", u.token).parse().unwrap(),
+    );
+    let tcp = std::net::TcpStream::connect(&host).unwrap();
+    tcp.set_read_timeout(Some(std::time::Duration::from_secs(8)))
+        .unwrap();
+    tungstenite::client(req, tcp).expect("push connection").0
+}
+
+/// Read messages until one fits; panics after 8 quiet seconds.
+fn wait_for(ws: &mut Socket, what: &str, fits: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let m = ws.read().unwrap_or_else(|e| panic!("{what}: {e}"));
+        if let tungstenite::Message::Text(text) = m {
+            let v: Value = serde_json::from_str(&text).unwrap();
+            if fits(&v) {
+                return v;
+            }
+        }
+    }
+}
+
+fn is_sync(v: &Value) -> bool {
+    v["type"] == "sync"
+}
+
+#[test]
+#[ignore = "needs a running server with DEVELOPER_DISCORD_IDS=400000000000000001"]
+fn changes_are_pushed() {
+    let salt = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner = login(41, "Owner", salt);
+    let friend = login(42, "Friend", salt);
+    let stranger = login(43, "Stranger", salt);
+    let dev = login_as(44, "Dev", salt, 400000000000000001);
+
+    assert_eq!(call("GET", "/v1/live", None, None).status, 401);
+    assert_eq!(call("GET", "/v1/live", t(&owner), None).status, 426);
+
+    let hub = call(
+        "POST",
+        "/v1/hubs",
+        t(&owner),
+        Some(json!({"name":"Live","kind":"hub","location":LOC})),
+    );
+    assert_eq!(hub.status, 201, "{:?}", hub.body);
+    let hub = hub.body["id"].as_str().unwrap().to_owned();
+    let mut at_owner = listen(&owner);
+    let mut at_stranger = listen(&stranger);
+
+    // joining with an invite reaches the owner
+    assert_eq!(join(&friend, &invite(&owner, &hub)).status, 200);
+    wait_for(&mut at_owner, "joined", is_sync);
+    let mut at_friend = listen(&friend);
+
+    // the friend starts VRChat in the hub, then hides
+    let state = |v: &Value, want: Value| {
+        v["type"] == "presence"
+            && v["hub_id"] == hub.as_str()
+            && v["account_id"] == friend.id.as_str()
+            && v["state"] == want
+    };
+    let sync = |body: Value| {
+        let r = call("POST", "/v1/sync", t(&friend), Some(body));
+        assert_eq!(r.status, 200, "{:?}", r.body);
+        r.body
+    };
+    let r = sync(json!({"state":"in_game","home_in":[hub]}));
+    assert_eq!(r["live"], true);
+    wait_for(&mut at_owner, "at home", |v| state(v, json!("home")));
+    sync(json!({"state":"in_game"}));
+    wait_for(&mut at_owner, "left home", |v| state(v, json!("in_game")));
+    sync(json!({"state":"in_game","appear_offline":true}));
+    wait_for(&mut at_owner, "hidden", |v| state(v, Value::Null));
+
+    // a global hub: everyone gets the count, also people who are in no hub together
+    let global = call(
+        "POST",
+        "/v1/hubs",
+        t(&dev),
+        Some(json!({"name":"Everyone","kind":"global","location":LOC2})),
+    );
+    assert_eq!(global.status, 201, "{:?}", global.body);
+    let global = global.body["id"].as_str().unwrap().to_owned();
+    wait_for(&mut at_stranger, "new global hub", is_sync);
+    let here = |v: &Value, n: Value| v["type"] == "counts" && v["hubs"][&global]["here"] == n;
+    let mut inside = json!({});
+    inside[&global] = json!(1);
+    sync(json!({"state":"in_game","inside":inside}));
+    wait_for(&mut at_stranger, "entered", |v| here(v, json!(1)));
+    sync(json!({"state":"in_game"}));
+    wait_for(&mut at_stranger, "left", |v| here(v, Value::Null));
+
+    // nothing changed: nothing is sent, and a stranger never hears about the hub
+    sync(json!({"state":"in_game"}));
+    at_stranger
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+        .unwrap();
+    assert!(at_stranger.read().is_err(), "quiet");
+
+    // a kick reaches the one who was removed as well
+    let path = format!("/v1/hubs/{hub}/members/{}", friend.id);
+    assert_eq!(call("DELETE", &path, t(&owner), None).status, 204);
+    wait_for(&mut at_friend, "kicked", is_sync);
+
+    // logging out closes the connection
+    assert_eq!(
+        call("POST", "/v1/auth/logout", t(&friend), None).status,
+        204
+    );
+    loop {
+        match at_friend.read() {
+            Ok(tungstenite::Message::Close(_)) => break,
+            Ok(_) => {}
+            Err(e) => panic!("not closed: {e}"),
+        }
+    }
+    let path = format!("/v1/hubs/{global}");
+    assert_eq!(call("DELETE", &path, t(&dev), None).status, 204);
 }

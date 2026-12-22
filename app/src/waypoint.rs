@@ -451,6 +451,18 @@ impl<S: CredStore> Server<S> {
         self.post("/v1/sync", req)
     }
 
+    /// Open the push connection (see [`crate::live`]). Right after a good sync, so the saved login
+    /// is a valid one.
+    pub fn listen<T: Send + 'static>(
+        &mut self,
+        tx: std::sync::mpsc::Sender<T>,
+        wrap: impl Fn(crate::live::Event) -> T + Send + 'static,
+    ) -> Result<crate::live::Live> {
+        let base = self.base.clone();
+        let token = self.creds()?.token.clone();
+        crate::live::start(base, token.context("not logged in")?, tx, wrap)
+    }
+
     /// Developers only: user counts and the announcements that are still running.
     pub fn admin_stats(&mut self) -> Result<AdminStats> {
         self.get("/v1/admin/stats")
@@ -1227,6 +1239,8 @@ mod tests {
             roster: BTreeMap::new(),
             global_online: BTreeMap::new(),
             places: BTreeMap::new(),
+            counted_at: 0,
+            live: false,
             poll_secs: 60,
             poll_secs_idle: None,
             announcements: Vec::new(),

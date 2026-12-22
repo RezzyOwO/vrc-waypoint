@@ -1,7 +1,7 @@
 ; VRC Waypoint installer (NSIS). Per-user install: no admin prompt, and the app can update
 ; itself because its folder is writable by the user.
 ; Add -DCHANNEL=dev for the second, separate "dev launcher" (own folder, data and shortcuts).
-; Build: makensis -DVERSION=2026.1.0 -DBUILD=abc1234 -DEXE=path\to\vrc-waypoint.exe -DOUT=Setup.exe installer/vrc-waypoint.nsi
+; Build: makensis -DVERSION=2026.0.1 -DBUILD=abc1234 -DEXE=path\to\vrc-waypoint.exe -DOUT=Setup.exe installer/vrc-waypoint.nsi
 
 Unicode true
 !include "MUI2.nsh"
@@ -15,10 +15,6 @@ Unicode true
 !endif
 !ifndef EXE
   !error "pass -DEXE=<path to vrc-waypoint.exe>"
-!endif
-; WebView2Loader.dll, needed next to exes built with the GNU toolchain (CI cross-builds)
-!ifndef DLL
-  !error "pass -DDLL=<path to WebView2Loader.dll>"
 !endif
 !ifndef OUT
   !define OUT "VRC-Waypoint-Setup.exe"
@@ -116,7 +112,8 @@ Section "${APP}" SecApp
   Delete "$INSTDIR\${APPEXE}.new"
   Delete "$INSTDIR\${APPEXE}.part"
   File "/oname=${APPEXE}" "${EXE}"
-  File "/oname=WebView2Loader.dll" "${DLL}"
+  ; from older versions; the exe carries it now
+  Delete "$INSTDIR\WebView2Loader.dll"
 !ifdef CHANNEL
   ; tells the app to use its own VRCWaypoint-Dev data (see sys::data_name)
   File "/oname=dev.ico" "${ICONFILE}"

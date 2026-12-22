@@ -49,6 +49,8 @@ The log is the newest `%LOCALAPPDATA%Low\VRChat\VRChat\output_log_*.txt`. Lines 
 
 - A quit line anywhere after the last join means a normal quit. A few lines can follow it. If it is
   missing, VRChat crashed.
+- The app follows the log while VRChat runs to know at once where the player is. VRChat's API, asked once a
+  minute, has the last word.
 - Worlds write to the same log with similar prefixes, so a world can fake a line. Never trust one alone.
 - `Failed creating world instance …: Bad response data` before a successful join is harmless.
 - Region codes are short: `us` (US West), `use` (US East), `eu`, `jp`.

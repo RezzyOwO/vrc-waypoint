@@ -20,6 +20,7 @@ See [Keep your real settings safe](../docs/BUILDING.md#keep-your-real-settings-s
 | `palette.rs`, `onboarding.rs`, `status.rs` | <kbd>Ctrl</kbd> <kbd>K</kbd>, first-run setup, service status |
 | `discord.rs`, `glass.rs`, `vrwin.rs`, `starter.rs` | Discord Rich Presence, frosted glass, shrinking the game window in VR, Steam's Play button |
 | `images.rs`, `statecache.rs`, `worldcache.rs` | Pictures and saved state in `%LOCALAPPDATA%\VRCWaypoint\cache` |
+| `webview2.rs` | Start-up check for WebView2, and its loader DLL in builds made on Linux |
 | `single.rs` | One running copy per launcher, and opening invite links |
 | `assets/` | Styles and the Inter font, compiled into the app |
 

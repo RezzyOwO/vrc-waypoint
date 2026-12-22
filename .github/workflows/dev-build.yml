@@ -1,8 +1,9 @@
 name: Dev build
 
-# Builds the Windows app on Linux (cheaper than Windows runners), signs it, and replaces the
-# rolling pre-release: "dev" when run on develop (the dev launcher), "stable" when run on main
-# (the main launcher every user installs). The app's updater installs from there.
+# Builds the Windows app on Linux (cheaper than Windows runners), signs it and publishes it. Run on
+# main, it makes the release of the version in Cargo.toml (tag v2026.0.1), marked "Latest", for every
+# user. Run on develop, it replaces the rolling pre-release "dev" for the dev launcher. The app's
+# updater installs from there.
 # Never runs on its own (to save Actions minutes): start it by hand from
 # Actions > Dev build > Run workflow, on the develop or main branch.
 on:
@@ -30,7 +31,10 @@ jobs:
       (github.ref == 'refs/heads/main' && github.repository == 'RezzyOwO/vrc-waypoint') ||
       (github.ref == 'refs/heads/develop' && github.repository == 'RezzyOwO/vrc-waypoint-dev')
     # Holds UPDATE_SIGNING_KEY; the environment's branch rule keeps other branches away from it.
-    environment: release
+    # It is not a deployment, so none is recorded on the repository's page.
+    environment:
+      name: release
+      deployment: false
     # Actions are pinned to a commit: a moved tag can't change what runs next to the signing key.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,6 +46,17 @@ jobs:
         run: |
           if [ -e release ]; then
             echo "::error::main holds internal files, so develop was put there directly. Make the release with the release step."
+            exit 1
+          fi
+      - name: Version not released yet
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$VERSION" <<<"$TAGS"; then
+            echo "::error::$VERSION is already released. Raise the version on develop and make a new release."
             exit 1
           fi
       - name: System packages
@@ -58,14 +73,26 @@ jobs:
           echo "WAYPOINT_BUILD=${GITHUB_SHA}" >> "$GITHUB_ENV"
           echo "WAYPOINT_BUILT_AT=$(date +%s)" >> "$GITHUB_ENV"
           echo "SHORT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF_NAME" = "main" ]; then
-            echo "TAG=stable" >> "$GITHUB_ENV"; echo "INSTALLER_ARGS=" >> "$GITHUB_ENV"
+            { echo "CHANNEL=stable"; echo "TAG=v$VERSION"; echo "SETUP=VRC-Waypoint-Setup.exe"; echo "INSTALLER_ARGS="; } >> "$GITHUB_ENV"
           else
-            echo "TAG=dev" >> "$GITHUB_ENV"; echo "INSTALLER_ARGS=-DCHANNEL=dev" >> "$GITHUB_ENV"
+            { echo "CHANNEL=dev"; echo "TAG=dev"; echo "SETUP=VRC-Waypoint-Setup-dev.exe"; echo "INSTALLER_ARGS=-DCHANNEL=dev"; } >> "$GITHUB_ENV"
           fi
-          echo "VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_ENV"
       - name: Build app (Windows)
         run: cargo build --release --locked --target x86_64-pc-windows-gnu -p vrcwaypoint-desktop
+      # Updates replace the exe alone, so it may only need DLLs that every Windows has.
+      - name: Check that the exe starts on its own
+        run: |
+          DLLS=$(x86_64-w64-mingw32-objdump -p target/x86_64-pc-windows-gnu/release/vrc-waypoint.exe \
+            | sed -n 's/^\s*DLL Name: //p' | tr 'A-Z' 'a-z' | sort -u)
+          echo "$DLLS"
+          test -n "$DLLS"
+          if grep -E '^(webview2loader|lib.*|vcruntime.*|msvcp.*)\.dll$' <<< "$DLLS"; then
+            echo "::error::The exe needs a DLL that Windows does not have."
+            exit 1
+          fi
       # Built before the key is there: build scripts and macros of our dependencies run now, and
       # must never run in a step that can read the signing key.
       - name: Build the signing tool
@@ -77,36 +104,62 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           mkdir -p dist previous
-          # an earlier forced update stays forced: its minimum is in the release this one replaces
-          gh release download "$TAG" -D previous -p manifest.json -p manifest.json.sig \
+          # an earlier forced update stays forced: its minimum is in the release before this one
+          # (no tag = the one marked "Latest"; "stable" is where the builds before 2026.0.1 were)
+          previous() { gh release download "$@" -D previous -p manifest.json -p manifest.json.sig; }
+          if [ "$CHANNEL" = "dev" ]; then previous dev; else previous || previous stable; fi \
             || echo "::warning::No previous manifest; an earlier forced update is not carried over."
           FORCE_ARG=(); if [ "$FORCE" = "true" ]; then FORCE_ARG=(--force); fi
           cp target/x86_64-pc-windows-gnu/release/vrc-waypoint.exe dist/
-          # GNU builds load WebView2Loader.dll at run time (MSVC builds link it in): ship it alongside
-          WV=$(grep -A1 'name = "webview2-com-sys"' Cargo.lock | grep -m1 version | cut -d'"' -f2)
-          cp "$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path "*webview2-com-sys-$WV/x64/WebView2Loader.dll" | head -1)" dist/
           target/release/vrcwaypoint release sign dist/vrc-waypoint.exe \
-            --out dist --build "$WAYPOINT_BUILD" --built-at "$WAYPOINT_BUILT_AT" --channel "$TAG" \
+            --out dist --build "$WAYPOINT_BUILD" --built-at "$WAYPOINT_BUILT_AT" --channel "$CHANNEL" \
             --previous previous "${FORCE_ARG[@]}"
       - name: Installer
         run: |
           makensis -V2 $INSTALLER_ARGS -DVERSION="$VERSION" -DBUILD="$SHORT" \
-            -DEXE="$PWD/dist/vrc-waypoint.exe" -DDLL="$PWD/dist/WebView2Loader.dll" -DOUT="$PWD/dist/VRC-Waypoint-Setup-$TAG.exe" \
+            -DEXE="$PWD/dist/vrc-waypoint.exe" -DOUT="$PWD/dist/$SETUP" \
             installer/vrc-waypoint.nsi
-          (cd dist && sha256sum vrc-waypoint.exe VRC-Waypoint-Setup-$TAG.exe > SHA256SUMS.txt)
-      - name: Publish the rolling pre-release
+          (cd dist && sha256sum vrc-waypoint.exe "$SETUP" > SHA256SUMS.txt)
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$TAG" = "stable" ]; then
-            TITLE=$(git log -1 --format=%s --grep='^Release-Of: ')
-            TITLE=${TITLE:-VRC Waypoint $VERSION}
-            git log -1 --format=%b --grep='^Release-Of: ' | sed '/^Release-Of: /d' > notes.md
-            printf '\n---\nNew here? Download and run **VRC-Waypoint-Setup-stable.exe** once. After that, Waypoint updates itself.\n' >> notes.md
-          else
-            TITLE="Dev build $SHORT"
-            echo "Automatic build of $GITHUB_REF_NAME at $SHORT. New here? Run VRC-Waypoint-Setup-$TAG.exe once; after that the app updates itself." > notes.md
-          fi
+          {
+            printf '**Download: [%s](https://github.com/%s/releases/download/%s/%s)**\n\n' "$SETUP" "$GITHUB_REPOSITORY" "$TAG" "$SETUP"
+            printf 'Run it once; after that, Waypoint updates itself. The other files are only for updates and checks.\n\n---\n\n'
+            git log -1 --format=%b --grep='^Release-Of: ' | sed '/^Release-Of: /d' | git stripspace
+          } > notes.md
+          # The text after "#" is what the page shows; the updater goes by the file name.
+          FILES=()
+          for f in dist/*; do
+            case ${f#dist/} in
+              "$SETUP") FILES+=("$f#Installer for Windows ($SETUP)") ;;
+              vrc-waypoint.exe) FILES+=("$f#For automatic updates only (vrc-waypoint.exe)") ;;
+              *) FILES+=("$f") ;;
+            esac
+          done
+          gh release create "$TAG" "${FILES[@]}" --latest --target "$GITHUB_SHA" \
+            --title "VRC Waypoint $VERSION" --notes-file notes.md
+      # Copies older than 2026.0.1 look for updates in the "stable" release only, so it gets the same
+      # files. Once nobody has such a copy, delete that release on GitHub and this step does nothing.
+      - name: Keep the old update address working
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view stable > /dev/null 2>&1; then echo "No old release to keep."; exit 0; fi
+          mv "dist/$SETUP" dist/VRC-Waypoint-Setup-stable.exe
+          (cd dist && sha256sum vrc-waypoint.exe VRC-Waypoint-Setup-stable.exe > SHA256SUMS.txt)
+          gh release upload stable dist/* --clobber
+          gh release edit stable --prerelease --title "Update address of older copies" \
+            --notes "Only here so that copies from before 2026.0.1 can update. Get Waypoint from the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest)."
+      - name: Publish the rolling dev pre-release
+        if: github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Automatic build of $GITHUB_REF_NAME at $SHORT. New here? Run $SETUP once; after that the app updates itself." > notes.md
           gh release delete "$TAG" --yes --cleanup-tag || true
           gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" \
-            --title "$TITLE" --notes-file notes.md
+            --title "Dev build $SHORT" --notes-file notes.md

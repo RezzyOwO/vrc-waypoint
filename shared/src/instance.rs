@@ -245,6 +245,22 @@ impl Instance {
         }
     }
 
+    /// The same place with `owner` as its host. It becomes Friends+: the other personal types
+    /// would only let in people that account knows. Public and group instances have no personal
+    /// owner and stay as they are.
+    pub fn hosted_by(&self, owner: &UserId) -> Instance {
+        let access = match &self.access {
+            Access::Public | Access::Group { .. } => self.access.clone(),
+            _ => Access::FriendsPlus {
+                owner: owner.clone(),
+            },
+        };
+        Instance {
+            access,
+            ..self.clone()
+        }
+    }
+
     /// The location string, e.g. `wrld_…:Home~hidden(usr_…)~region(eu)`.
     pub fn location(&self) -> String {
         let mut s = format!("{}:{}", self.world, self.name);
@@ -660,6 +676,40 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn another_host() {
+        let owner = UserId::parse(U).unwrap();
+        let other = UserId::parse("usr_11111111-2222-4333-8444-555555555555").unwrap();
+        let want = inst(
+            Access::FriendsPlus {
+                owner: other.clone(),
+            },
+            Region::Europe,
+        );
+        for access in [
+            Access::FriendsPlus {
+                owner: owner.clone(),
+            },
+            Access::Friends {
+                owner: owner.clone(),
+            },
+            Access::InvitePlus {
+                owner: owner.clone(),
+            },
+            Access::Invite { owner },
+        ] {
+            assert_eq!(inst(access, Region::Europe).hosted_by(&other), want);
+        }
+        let group = Access::Group {
+            group: GroupId::parse(G).unwrap(),
+            access: GroupAccess::Public,
+        };
+        for access in [Access::Public, group] {
+            let i = inst(access, Region::Europe);
+            assert_eq!(i.hosted_by(&other), i, "no personal owner to replace");
         }
     }
 }

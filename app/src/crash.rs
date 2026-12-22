@@ -63,7 +63,7 @@ pub fn log_dir() -> Option<PathBuf> {
 }
 
 /// The newest `output_log_*.txt` in `dir` with its modification time.
-fn newest_log(dir: &Path) -> Option<(PathBuf, SystemTime)> {
+pub(crate) fn newest_log(dir: &Path) -> Option<(PathBuf, SystemTime)> {
     std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)

@@ -7004,7 +7004,7 @@ insights.
 
 --------------------------------------------------------------------------------
 GNU General Public License v3.0 only (GPL-3.0-only)
-Used by: vrcwaypoint 2026.1.0-alpha.1, vrcwaypoint-desktop 2026.1.0-alpha.1, vrcwaypoint-shared 2026.1.0-alpha.1
+Used by: vrcwaypoint 2026.0.1, vrcwaypoint-desktop 2026.0.1, vrcwaypoint-shared 2026.0.1
 --------------------------------------------------------------------------------
 
 GNU GENERAL PUBLIC LICENSE

@@ -102,7 +102,7 @@ You can use both, and change where you land at any time.
 
 | Step | What to do |
 |:--|:--|
-| **1. Download** | Get the [Waypoint installer](https://github.com/RezzyOwO/vrc-waypoint/releases/download/stable/VRC-Waypoint-Setup-stable.exe) and run it. It needs no administrator rights. |
+| **1. Download** | Get the [Waypoint installer](https://github.com/RezzyOwO/vrc-waypoint/releases/latest/download/VRC-Waypoint-Setup.exe) and run it. It needs no administrator rights. |
 | **2. Sign in** | Sign in to VRChat and link your Discord account. |
 | **3. Choose** | Go to the global hub, or make your own and invite your friends. |
 | **4. Launch** | VRChat starts, and you arrive where everyone else is. |

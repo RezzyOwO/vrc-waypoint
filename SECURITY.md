@@ -87,9 +87,9 @@ Every release comes with a `SHA256SUMS.txt`. To compare it with your installer, 
 download folder and run:
 
 ```powershell
-Get-FileHash .\VRC-Waypoint-Setup-stable.exe -Algorithm SHA256
+Get-FileHash .\VRC-Waypoint-Setup.exe -Algorithm SHA256
 ```
 
 The result must match the line for the installer in
-[SHA256SUMS.txt](https://github.com/RezzyOwO/vrc-waypoint/releases/download/stable/SHA256SUMS.txt). Capital
+[SHA256SUMS.txt](https://github.com/RezzyOwO/vrc-waypoint/releases/latest/download/SHA256SUMS.txt). Capital
 letters don't matter. If it doesn't match, don't run the file, and write to us.

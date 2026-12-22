@@ -26,7 +26,9 @@ POLL_SECS = "60"
 POLL_SECS_IDLE = "180"
 # How long the counts of the global hubs are reused (keeps database reads low)
 LIVE_CACHE_SECS = "15"
-MIN_APP_VERSION = "2026.1.0-alpha.1"
+# Where the object behind the pushes may run and keep data
+LIVE_JURISDICTION = "eu"
+MIN_APP_VERSION = "2026.0.1"
 MAINTENANCE = "false"
 # Discord login. The client id is public; DISCORD_CLIENT_SECRET is a secret (see README).
 DISCORD_CLIENT_ID = "1584242984164003893"
@@ -39,6 +41,15 @@ binding = "DB"
 database_name = "waypoint-dev"
 database_id = "acbe8ad8-1f9a-4001-9f8e-f0e409c7475b"
 migrations_dir = "migrations"
+
+# Push to the open apps (src/live.rs): one object that holds their WebSockets.
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]
 
 # Per address: registering and logging in
 [[ratelimits]]
@@ -93,12 +104,13 @@ routes = [{ pattern = "waypoint.rezzyowo.net", custom_domain = true }]
 [env.production.vars]
 POLL_SECS = "60"
 POLL_SECS_IDLE = "180"
-MIN_APP_VERSION = "2026.1.0-alpha.1"
+MIN_APP_VERSION = "2026.0.1"
 MAINTENANCE = "false"
+LIVE_JURISDICTION = "eu"
 DISCORD_CLIENT_ID = "1584242984164003893"
 PUBLIC_URL = "https://waypoint.rezzyowo.net"
-# The installer that "Dev build" publishes from main. Works once the first release is public.
-DOWNLOAD_URL = "https://github.com/RezzyOwO/vrc-waypoint/releases/download/stable/VRC-Waypoint-Setup-stable.exe"
+# The installer of the newest release on GitHub.
+DOWNLOAD_URL = "https://github.com/RezzyOwO/vrc-waypoint/releases/latest/download/VRC-Waypoint-Setup.exe"
 
 # Kept in the EU (a jurisdiction can only be chosen when a database is made).
 [[env.production.d1_databases]]
@@ -106,6 +118,15 @@ binding = "DB"
 database_name = "waypoint"
 database_id = "3d7ab216-c383-4e9f-8ae9-740ab14362fe"
 migrations_dir = "migrations"
+
+# Push to the open apps (src/live.rs): one object that holds their WebSockets.
+[[env.production.durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]
 
 # Daily backups (src/backup.rs). The bucket deletes files after 14 days.
 [[env.production.r2_buckets]]
@@ -155,7 +176,7 @@ routes = []
 LIVE_CACHE_SECS = "0"
 POLL_SECS = "60"
 POLL_SECS_IDLE = "180"
-MIN_APP_VERSION = "2026.1.0-alpha.1"
+MIN_APP_VERSION = "2026.0.1"
 MAINTENANCE = "false"
 DISCORD_CLIENT_ID = "1584242984164003893"
 PUBLIC_URL = "http://127.0.0.1:8787"
@@ -166,6 +187,15 @@ binding = "DB"
 database_name = "waypoint-dev"
 database_id = "acbe8ad8-1f9a-4001-9f8e-f0e409c7475b"
 migrations_dir = "migrations"
+
+# Push to the open apps (src/live.rs): one object that holds their WebSockets.
+[[env.local.durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[env.local.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]
 
 [[env.local.r2_buckets]]
 binding = "BACKUPS"
